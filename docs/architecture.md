@@ -1,0 +1,53 @@
+# Architecture and trust boundaries
+
+Locksmith has a React client on Firebase Hosting and an optional local status broker. Firebase Authentication identifies the account. Firestore rules scope the encrypted records to that account. The user's passphrase unlocks the vault in the browser.
+
+```mermaid
+flowchart LR
+    A[Owner browser] -->|Google sign-in| B[Firebase Authentication]
+    A -->|Wrapped key and encrypted records| C[Cloud Firestore]
+    D[Sender browser] -->|One sealed submission| C
+    A -->|Encrypted grant file| E[Local broker]
+    F[CLI, SDK or MCP client] -->|Status request| E
+    E -->|Fixed read operation| G[Approved provider]
+    E -->|State or count| F
+```
+
+## Personal storage
+
+[The store](../src/store.ts) fixes the account UID when the app loads. The rules require a verified Google sign-in and matching UID. The browser reads the current header and encrypted items, then verifies and decrypts records locally. Search and password reuse checks run in the unlocked tab.
+
+| Document path | Stored fields |
+| --- | --- |
+| `vaults/{uid}` | Version, salt and wrapped root key |
+| `vaults/{uid}/items/{id}` | Revision and encrypted record |
+| `handoffs/{id}` | Owner UID and creation time, then the submitted ciphertext and time, or only a closed marker |
+
+The backend can observe identities, record counts, ciphertext sizes, revisions and access patterns. Record names, values, accounts, environment labels and notes are encrypted. Firestore transactions check the unlocked header and expected revisions before edits. Authentication state uses tab session persistence. Locking the vault drops its active keys. Sign out separately to end the Google-backed app session.
+
+## Key lifecycle
+
+[The vault module](../src/vault.ts) uses libsodium. A new vault receives a random 32-byte root key. Argon2id derives a wrapping key using a fresh 16-byte salt, three operations and 64 MiB of memory. XChaCha20-Poly1305 protects the root key and individual records, each with a fresh 24-byte nonce. The record ID and revision are authenticated with each entry. The root key derives the data key, the seed for the recipient key pair and a separate backup authentication key.
+
+Changing the passphrase rewraps the same root key. It cannot revoke old copies or force a device that already holds the key to forget it. An encrypted export includes the header, ordered encrypted records and an authentication tag over the snapshot. Earlier formats are read only during [backup import](recovery.md).
+
+## One-time collection
+
+An owner creates a random ID and sends a link containing that ID and a recipient public key in the URL fragment. The app removes the fragment from browser history on load. Anyone with the link can submit one sealed packet for 24 hours. The sender cannot read the inbox. The owner reviews the packet and confirms the sender independently. Acceptance saves the entry and closes the request in a single transaction. Closed IDs stay reserved.
+
+## Automation
+
+The owner initiates a [broker session](agents.md) and uses its one-time public key to seal a token, a target, one fixed operation and an expiry. The broker must be trusted with the plaintext token. It verifies the session scope and sends a read-only request to a fixed provider origin. The local client receives a limited result. The broker does not connect to Firestore, fetch the owner's other entries or use the vault passphrase.
+
+## Limits
+
+- A compromised device, extension or modified application served by the hosting operator can observe data during use. Protect the delivery path, runtime and endpoints.
+- An unlocked tab contains plaintext. JavaScript cannot guarantee erasure of all strings or memory copies. Clipboard histories, exports and screenshots are outside the lock boundary.
+- Authentication of individual records does not prevent a privileged storage operator from deleting records or restoring an older complete snapshot. Maintain separate verified backups.
+- Handoffs authenticate the recipient key supplied in the link, not the sender's identity. Use a trusted channel and check the destination.
+- Anyone with access to the broker socket under the same OS account can invoke its check. The broker provides no protection against a party controlling that account, the executable or its environment.
+- No independent security review has been completed. The repository has no shared organization vault, recovery service or automatic provider rotation.
+
+## References
+
+[Firestore rules](https://firebase.google.com/docs/firestore/security/rules-conditions) · [Password hashing](https://doc.libsodium.org/password_hashing/default_phf) · [Key derivation](https://doc.libsodium.org/key_derivation) · [XChaCha20-Poly1305](https://doc.libsodium.org/secret-key_cryptography/aead/chacha20-poly1305/xchacha20-poly1305_construction) · [Sealed boxes](https://doc.libsodium.org/public-key_cryptography/sealed_boxes)

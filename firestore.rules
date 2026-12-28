@@ -1,0 +1,73 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verified() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function owns(uid) {
+      return verified() && request.auth.uid == uid;
+    }
+
+    function encoded(value, minimum, maximum) {
+      return value is string
+        && value.size() >= minimum && value.size() <= maximum
+        && value.size() % 4 != 1
+        && value.matches('^[A-Za-z0-9_-]+$');
+    }
+
+    match /vaults/{uid} {
+      allow get: if owns(uid);
+      allow create, update: if owns(uid)
+        && request.resource.data.keys().hasOnly(['box', 'salt', 'version'])
+        && request.resource.data.version is int && request.resource.data.version == 1
+        && encoded(request.resource.data.salt, 22, 22)
+        && encoded(request.resource.data.box, 96, 96);
+
+      match /items/{id} {
+        function validItem() {
+          return id.matches('^[A-Za-z0-9]{20}$')
+            && request.resource.data.keys().hasOnly(['box', 'rev'])
+            && request.resource.data.rev is int
+            && request.resource.data.rev <= 9007199254740991
+            && encoded(request.resource.data.box, 60, 800000);
+        }
+
+        allow read, delete: if owns(uid);
+        allow create: if owns(uid) && validItem() && request.resource.data.rev == 1
+          && exists(/databases/$(database)/documents/vaults/$(uid));
+        allow update: if owns(uid) && validItem() && request.resource.data.rev == resource.data.rev + 1;
+      }
+    }
+
+    match /handoffs/{id} {
+      // Query this collection with owner == the authenticated UID. A sender
+      // only needs the random document ID and the recipient's public key.
+      allow read: if verified() && resource.data.owner == request.auth.uid;
+      allow create: if verified()
+        && encoded(id, 43, 43)
+        && request.resource.data.keys().hasOnly(['owner', 'createdAt'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/vaults/$(request.auth.uid));
+
+      // Exactly one deposit within 24 hours. No read access is implied.
+      allow update: if encoded(id, 43, 43)
+        && resource.data.keys().hasOnly(['owner', 'createdAt'])
+        && request.time < resource.data.createdAt + duration.value(24, 'h')
+        && request.resource.data.keys().hasOnly(['owner', 'createdAt', 'packet', 'submittedAt'])
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.submittedAt == request.time
+        && encoded(request.resource.data.packet, 100, 700000);
+
+      // On acceptance, discard or revocation, keep only a spent ID.
+      // Deleting the document would let another account reuse the link.
+      allow update: if verified() && resource.data.owner == request.auth.uid
+        && request.resource.data.keys().hasOnly(['closed'])
+        && request.resource.data.closed == true;
+    }
+  }
+}
