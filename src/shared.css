@@ -1,0 +1,46 @@
+.shared { min-width: 0; overflow-wrap: anywhere; }
+.shared-head { flex-wrap: wrap; gap: 14px; }
+.shared-head > div { min-width: 0; }
+.shared-head h1 + small { margin-top: 8px; }
+.shared-crumb { margin-bottom: 20px; }
+.shared-crumb .link { font-weight: 600; }
+.shared .error, .shared > .warn { margin-bottom: 15px; }
+.shared .space-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 16px; }
+.space-card {
+  border: 1px solid var(--line); padding: 22px; background: white;
+  border-radius: 16px; text-align: left; display: block; min-width: 0;
+}
+.space-card:hover { border-color: #89a8f0; box-shadow: 0 2px 12px #1730640e; }
+.space-card .tile { background: #e4edff; color: var(--blue); }
+.space-card strong { display: block; margin: 18px 0 6px; font-size: 1.18rem; letter-spacing: -.025em; }
+.space-card > .row:last-child { border-top: 1px solid var(--line); padding-top: 15px; margin-top: 17px; color: #485d7b; font-size: .88rem; }
+.access { background: #edf3ff; color: #244dbd; font-size: .82rem; font-weight: 600; padding: 5px 10px; border-radius: 6px; }
+.shared dialog { overflow-wrap: anywhere; }
+.shared .members { display: grid; gap: 3px; }
+.member { width: 100%; padding: 13px 8px; border-top: 1px solid var(--line); text-align: left; border-radius: 0; }
+.member > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.member small { margin-top: 4px; }
+button.member:hover { background: var(--soft); }
+.member:disabled { cursor: default; }
+.identity { display: block; padding: 14px; border-radius: 10px; background: var(--soft); }
+.identity small { margin-top: 8px; }
+.identity code, code.identity { overflow-wrap: anywhere; font-size: .86rem; user-select: all; }
+.shared .check-row { border: none; padding: 0; }
+.shared .link.danger { color: #a82438; }
+@media (max-width: 760px) {
+  nav > div { flex: 1; justify-content: space-between; }
+  nav > button:last-child { margin-left: 1.4vw; }
+  nav button { padding-inline: 1.2vw; }
+  .shared-head .actions { gap: 6px; flex-wrap: wrap; }
+  .shared-head .actions button { font-size: .89rem; padding-inline: 10px; }
+  .shared-crumb { gap: 4px; }
+  .shared-crumb .actions { gap: 0; }
+  .shared-crumb button.secondary { padding-inline: 8px; }
+  .shared-crumb .icon { width: 32px; }
+  .shared .toast { width: max-content; max-width: 92vw; text-align: center; }
+}
+@media (max-width: 375px) {
+  .workspace { padding-inline: 3vw; }
+  nav button { font-size: .75rem; padding-inline: .65vw; }
+  .shared-crumb button.secondary svg { display: none; }
+}

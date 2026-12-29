@@ -2,6 +2,8 @@
 
 Use this when a local tool needs the latest build state or a count of issues. The operator picks one check, one resource and an expiration. The agent gets a single tool with no parameters. Its output contains a status or count. No vault password, bearer token, commit message, issue body or deployment URL travels through that interface.
 
+**Keep agents out of vault membership.** A [shared vault](shared-vaults.md) gives even a viewer the underlying credentials. The shared vault owner can select **Grant agent access** on a token or API key. Every member can also copy that credential independently. Removing a member or deleting an entry leaves existing broker sessions running. Stop the broker to end a session early.
+
 ## Try it without an account
 
 On macOS or Linux, install the project dependencies with `npm ci` and use Node 24.12 or newer. Run from the repository root.

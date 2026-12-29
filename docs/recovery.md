@@ -5,18 +5,28 @@
 ## Export and verify
 
 1. Unlock the vault, refresh it and save any handoffs you want to keep.
-2. Choose **Vault settings → Download encrypted backup**. Confirm the dated `.locksmith` file arrived. Keep an independent copy in protected storage.
+2. Choose **Vault settings → Download encrypted backup**. This exports personal entries only. Confirm the dated `.locksmith` file arrived. Keep an independent copy in protected storage.
 3. Choose **Import → Encrypted backup (.locksmith, .ttvault)**. Select the file, enter the passphrase used at export and choose **Preview entries**.
 4. Check the expected names and environments. Existing matches appear as **Already present**. Close the preview to finish verification without writing anything.
 
 The preview verifies the encrypted records and the complete ordered list in a native backup. It cannot establish whether the credentials still work at their providers. Keep the previous verified copy until its replacement passes this check.
+
+## Shared vaults
+
+Every member, including a viewer, can export a populated [shared vault](shared-vaults.md). Repeat these steps for each vault you need to recover.
+
+1. Open the shared vault and select **Vault actions → Download encrypted backup**. Keep the dated `Locksmith-shared-YYYY-MM-DD.locksmith` file private. It holds this vault's entries and your wrapped personal vault key. Never distribute your backup and passphrase to teammates.
+2. Preview the file as described above using **your own passphrase** from the time of export. Close the preview without importing.
+3. To restore for a team, open the intended shared vault as its owner or an editor. Check **Members** first. Choose **Vault actions → Import shared entries**, select the encrypted backup format, preview the file and import the selected entries. Everyone in that vault can read them. The main **Import** button restores to your personal vault instead.
+
+The destination's membership and permissions stay in effect. A backup cannot recreate ownership, roles or access. A shared vault holds at most 200 entries and 500,000 bytes of serialized data including the vault name and member labels. Split larger collections across vaults.
 
 ## Restore or move to a new deployment
 
 Sign in to the trusted destination and unlock or create its vault. Repeat the preview steps above. Select the missing entries and choose **Import selected**. Locksmith encrypts them under the destination vault's key. The destination keeps its own passphrase.
 
 - A match uses service, environment, name and account, ignoring case and surrounding spaces. Existing matches and repeated rows are skipped even if their values differ. Review an existing entry with **Edit** if it needs updating.
-- The file limit is 50 MB. Each save accepts up to 200 entries and 8 MB of encoded records. For larger restores, reopen the file and select the next batch. Reduce the selection if the save exceeds the limit.
+- The file limit is 50 MB. Each personal vault save accepts up to 200 entries and 8 MB of encoded records. For larger restores, reopen the file and select the next batch. Reduce the selection if the save exceeds the limit.
 - Confirm the restored entries on a second trusted device and export a fresh backup. Keep the source until you have checked the result.
 
 ### Older `.ttvault` files
@@ -31,4 +41,8 @@ Use the same encrypted backup option with the original export passphrase. The re
 
 ## If you lose access
 
-If you have a verified export and its passphrase, restore it into a trusted vault you can open. If you lose the vault passphrase and have no usable backup, Locksmith cannot recover the encrypted values. Use each provider's account recovery or credential replacement process. Keep passphrases, backup files and handoff links out of support requests.
+If you have a verified export and its passphrase, restore it into a trusted vault you can open. If you lose the personal vault passphrase and have no usable backup, Locksmith cannot recover your private entries. Use each provider's account recovery or credential replacement process.
+
+After creating a replacement personal vault, open **Shared → My member code**. Ask each owner to remove the old membership and verify your new account ID and public key through another channel before adding you back. A routine passphrase change preserves your member key.
+
+If a shared vault owner loses access permanently, a remaining member can export the entries and [rebuild the vault](administration.md#offboard-a-member). Rotate exposed credentials and review active grants. Keep passphrases, backup files and handoff links out of support requests.

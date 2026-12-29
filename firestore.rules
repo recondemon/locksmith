@@ -42,6 +42,64 @@ service cloud.firestore {
       }
     }
 
+    match /spaces/{id} {
+      // The maps cover exactly the authorized UIDs. Checking fixed-width
+      // values as a list keeps rule evaluation bounded at 20 members. The
+      // length check also rules out embedded separators.
+      function validKeyMap(entries, readers, width, pattern) {
+        let values = entries.values().join('|');
+        return entries.size() == readers.size()
+          && entries.keys().hasOnly(readers)
+          && entries.values().toSet().size() == readers.size()
+          && values.size() == (width + 1) * readers.size() - 1
+          && values.matches(pattern);
+      }
+
+      function validMembers(d) {
+        let ids = d.readers.join('|');
+        return ids.matches('^[A-Za-z0-9_-]{1,128}([|][A-Za-z0-9_-]{1,128})*$')
+          && ids.split('[|]').size() == d.readers.size()
+          && d.readers.toSet().size() == d.readers.size()
+          && d.owner in d.readers
+          && d.editors is list && d.editors.size() < d.readers.size()
+          && d.editors.toSet().size() == d.editors.size()
+          && d.editors.hasOnly(d.readers) && !(d.owner in d.editors)
+          && d['keys'] is map && d.boxes is map
+          && validKeyMap(d['keys'], d.readers, 43, '^[A-Za-z0-9_-]{43}([|][A-Za-z0-9_-]{43})*$')
+          && validKeyMap(d.boxes, d.readers, 107, '^[A-Za-z0-9_-]{107}([|][A-Za-z0-9_-]{107})*$');
+      }
+
+      function validSpace(d) {
+        return id.matches('^[A-Za-z0-9]{20}$')
+          && exists(/databases/$(database)/documents/vaults/$(request.auth.uid))
+          && d.keys().hasOnly(['owner', 'readers', 'editors', 'keys', 'boxes', 'box', 'rev', 'by', 'updatedAt'])
+          && d.by == request.auth.uid && d.updatedAt == request.time
+          && d.rev is int && d.rev <= 9007199254740991
+          && d.readers is list && d.readers.size() >= 1 && d.readers.size() <= 20
+          && validMembers(d) && encoded(d.box, 60, 800000);
+      }
+
+      function canUpdate(old, next) {
+        return next.rev == old.rev + 1 && next.owner == old.owner
+          && next.box != old.box
+          && !next.boxes.values().hasAny(old.boxes.values())
+          && next['keys'].diff(old['keys']).changedKeys().size() == 0
+          && (request.auth.uid == old.owner
+            || (request.auth.uid in old.editors
+              && next.diff(old).affectedKeys().hasOnly(['box', 'boxes', 'rev', 'by', 'updatedAt'])));
+      }
+
+      // List queries must use array-contains with the caller's UID.
+      allow read: if verified() && request.auth.uid in resource.data.readers;
+      allow create: if owns(request.resource.data.owner)
+        && request.resource.data.rev == 1
+        && request.resource.data.readers == [request.auth.uid]
+        && validSpace(request.resource.data);
+      allow update: if verified() && validSpace(request.resource.data)
+        && canUpdate(resource.data, request.resource.data);
+      allow delete: if owns(resource.data.owner);
+    }
+
     match /handoffs/{id} {
       // Query this collection with owner == the authenticated UID. A sender
       // only needs the random document ID and the recipient's public key.

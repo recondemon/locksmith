@@ -1,6 +1,6 @@
 # Administer a deployment
 
-Each verified Google account has one private vault. The [rules](../firestore.rules) bind `vaults/{uid}` and its `items` collection to that Firebase Authentication UID. Different accounts with the same email have separate access. There is no organization-wide master password, shared vault or administrator recovery key.
+Each enrolled Google account has one personal vault. The [rules](../firestore.rules) bind `vaults/{uid}` and its `items` collection to the Firebase Authentication UID. Different accounts with the same email have separate access. Each [shared vault](shared-vaults.md) has its own owner and membership list at `spaces/{id}`. There is no organization-wide master password or administrator recovery key.
 
 Limit project administration and deployment access. An operator who changes the hosted app can change what happens during unlock. Server clients with privileged IAM access can [bypass Firestore rules](https://firebase.google.com/docs/firestore/security/rules-conditions). Keep deployment credentials away from the web app and automation clients.
 
@@ -32,18 +32,23 @@ The default installation accepts every verified Google user. For a small private
 
 5. Confirm an allowed user can open their vault and an excluded user cannot. Repeat after every policy change. CLI deployment [overwrites console edits](https://firebase.google.com/docs/rules/manage-deploy). Preserve the private change when upgrading.
 
-This controls vault access. Google sign-in can still create an Authentication user. Anyone with a valid handoff link may still deposit one encrypted packet, including a signed-out sender.
+The allowlist gates access to personal and shared vaults. A shared vault also requires membership. Google sign-in can still create an Authentication user. Anyone with a valid handoff link may still deposit one encrypted packet, including a signed-out sender.
 
-## Access and retention
+## Offboard a member
 
-- **Handoffs** expire for submissions after 24 hours. Existing submissions remain until the owner accepts or discards them. Revoke unused links. Closing a link replaces the document with `{closed: true}` to prevent reuse. Leave these spent IDs in place.
-- **Offboarding** requires separate action on the allowlist, Firebase Authentication and any [active broker sessions](agents.md). Revoke pending handoffs before removing access. Stop relevant brokers and rotate provider credentials as needed. Removing a UID cannot erase credentials, backups or data already available offline.
-- **Recovery** depends on the user's encrypted export and the passphrase in effect at export. Each owner should verify a restore preview before upgrades. Pending handoffs are excluded. Losing the passphrase cannot be fixed by resetting Google sign-in.
+1. For a planned owner departure, arrange a replacement vault first. Ownership is fixed. Have the successor create a vault, [restore the entries](recovery.md#shared-vaults) from their own verified export and verify each remaining member before granting access. Once the replacement is confirmed, the outgoing owner can delete the old vault.
+2. Ask each remaining owner to remove the departing account under **Members**. Check the UID. Removing a UID from the deployment allowlist alone leaves its shared memberships in place.
+3. Revoke pending handoffs, update the private allowlist and disable the departing account in Firebase Authentication. Stop any relevant [broker sessions](agents.md). If the account is compromised, block access immediately.
+4. Rotate credentials the person could read with each provider. Update the remaining vaults and dependent tools. Even viewers can export every entry. Removal cannot erase existing copies or backups.
+
+Handoffs expire for submissions after 24 hours. Existing submissions remain until the owner accepts or discards them. Closing a link replaces the document with `{closed: true}` to prevent reuse. Leave these spent IDs in place.
 
 ## Capacity and updates
 
 Monitor reads, writes and storage in the Firebase console. Unlocking or refreshing reads all saved entries and open handoffs. The [Firestore free quota](https://firebase.google.com/docs/firestore/quotas) includes 1 GiB stored, 50,000 reads per day and 20,000 writes per day. Check [Hosting limits](https://firebase.google.com/docs/hosting/usage-quotas-pricing) separately. All users share project quotas. Exhaustion can interrupt access on Spark.
 
-For upgrades, record the current release and active rules. Review changes to data formats and access policies. Test a clean build and a synthetic restore in a separate project. Reapply any private policy, rebuild with the production project ID, then deploy and repeat the sign-in and restore checks.
+Each shared vault holds up to 20 members including the owner, 200 entries and 500,000 bytes of serialized data before encryption. Each save replaces the full encrypted snapshot. A refresh reads all shared vaults available to the signed-in account and its personal vault header. While a shared vault is open and visible, the app refreshes roughly once a minute and on window focus.
+
+Before [upgrading](self-hosting.md#upgrade-from-01), record the current release and active rules. Verify a personal backup and a separate backup of each populated shared vault. Test a clean build and a synthetic restore in a separate project.
 
 For rollback, [restore the previous Hosting release](https://firebase.google.com/docs/hosting/manage-hosting-resources) only if it supports the current data format. Redeploy compatible saved rules separately, retaining current access restrictions. A Hosting rollback leaves the database and Authentication users unchanged.

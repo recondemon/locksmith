@@ -5,13 +5,17 @@ import {
 } from 'firebase/auth'
 import {
   collection, connectFirestoreEmulator, doc, getDoc, getDocs, getFirestore, query, runTransaction,
-  serverTimestamp, setDoc, setLogLevel, updateDoc, where, type Timestamp, type Transaction
+  serverTimestamp, setDoc, setLogLevel, updateDoc, where, type DocumentReference, type Timestamp, type Transaction
 } from 'firebase/firestore/lite'
 import {
   createInvitation, Notice, readEntry, readHandoff, sealEntry, sealHandoff, wrap,
   type Entry, type Header, type Invitation, type Keys, type RecordBox, type Secret
 } from './vault.ts'
 import { serializeBackup } from './backup.ts'
+import {
+  makeMember, memberCode, openSpace, parseMemberCode, sealSpace,
+  type Member, type Space, type SpaceRecord
+} from './space.ts'
 
 const emulate = import.meta.env.MODE === 'emulator'
 async function config() {
@@ -43,6 +47,7 @@ if (initialUid) auth.onAuthStateChanged(user => {
 })
 
 const handoffs = collection(db, 'handoffs')
+const shared = collection(db, 'spaces')
 
 function account() {
   if (!initialUid || initialUid.includes('/') || auth.currentUser?.uid !== initialUid) {
@@ -195,11 +200,151 @@ export async function deposit(invitation: Invitation, secret: Secret) {
 export async function backup(keys: Keys, header: Header) {
   const [current, records] = await Promise.all([getHeader(), loadBoxes()])
   if (!sameHeader(current, header) || !keys.root.some(Boolean)) throw changed()
-  const contents = serializeBackup(keys, header, records)
+  downloadBackup(serializeBackup(keys, header, records), 'Locksmith')
+}
+
+function downloadBackup(contents: string, prefix: string) {
   const url = URL.createObjectURL(new Blob([contents], { type: 'application/octet-stream' }))
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = 'Locksmith-' + new Date().toISOString().slice(0, 10) + '.locksmith'
+  anchor.download = prefix + '-' + new Date().toISOString().slice(0, 10) + '.locksmith'
   anchor.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+// Check again after network reads and on every transaction retry. An automatic
+// lock clears these arrays even if a request was already in flight.
+function unlockedUid(keys: Keys) {
+  const { uid } = account()
+  if (!Object.values(keys).every(key => key.length === 32 && key.some(Boolean))) {
+    throw new Notice('Unlock your vault again.')
+  }
+  return uid
+}
+
+function self(keys: Keys) {
+  const uid = unlockedUid(keys)
+  const user = auth.currentUser!
+  const name = user.email || user.displayName || uid
+  return makeMember(uid, keys, name.slice(0, 80))
+}
+
+export function sharingCode(keys: Keys): string {
+  return memberCode(app.options.projectId!, self(keys))
+}
+
+export function decodeMember(code: string): Member {
+  return parseMemberCode(app.options.projectId!, code.trim())
+}
+
+export function newEntryId(): string {
+  return doc(account().items).id
+}
+
+export async function listSpaces(keys: Keys, header: Header) {
+  const uid = unlockedUid(keys)
+  const rows = await getDocs(query(shared, where('readers', 'array-contains', uid)))
+  if (!sameHeader(await getHeader(), header)) throw changed()
+  unlockedUid(keys)
+  const spaces: Space[] = []
+  let unreadable = 0
+  for (const row of rows.docs) {
+    try {
+      spaces.push(openSpace(row.id, row.data() as SpaceRecord, uid, keys))
+    } catch {
+      // One malformed or misaddressed share must not hide other vaults.
+      unreadable++
+    }
+  }
+  spaces.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  return { spaces, unreadable }
+}
+
+export async function createSpace(keys: Keys, header: Header, name: string): Promise<Space> {
+  const owner = self(keys)
+  const ref = doc(shared)
+  const space: Space = { id: ref.id, name: name.trim(), by: owner.uid, rev: 1, members: [owner], entries: [] }
+  const record = sealSpace(space)
+  await runTransaction(db, async tx => {
+    await checkHeader(tx, header)
+    unlockedUid(keys)
+    tx.set(ref, { ...record, updatedAt: serverTimestamp() })
+  })
+  unlockedUid(keys)
+  return space
+}
+
+export class SharedAccessChanged extends Notice {}
+
+function accessChanged() {
+  return new SharedAccessChanged('Shared vault access changed. Check your permissions with the owner.')
+}
+
+// Always authorize against the stored membership, never the proposed changes.
+// Changes to the shared document or personal header invalidate the transaction.
+async function withCurrentSpace<T>(
+  keys: Keys, header: Header, { id, rev }: Space,
+  work: (current: Space, member: Member, tx: Transaction, ref: DocumentReference) => T
+): Promise<T> {
+  if (!/^[A-Za-z0-9]{20}$/.test(id)) throw changed()
+  const ref = doc(shared, id)
+  const uid = unlockedUid(keys)
+  try {
+    const result = await runTransaction(db, async tx => {
+      await checkHeader(tx, header)
+      const row = await tx.get(ref)
+      unlockedUid(keys)
+      if (!row.exists()) throw accessChanged()
+      if (row.data().rev !== rev) throw new SharedAccessChanged('The shared vault changed. Review the latest version before trying again.')
+      const current = openSpace(id, row.data() as SpaceRecord, uid, keys)
+      const member = current.members.find(item => item.uid === uid)
+      if (!member) throw accessChanged()
+      return work(current, member, tx, ref)
+    })
+    unlockedUid(keys)
+    return result
+  } catch (err) {
+    if (err instanceof Error && 'code' in err && err.code === 'permission-denied') throw accessChanged()
+    throw err
+  }
+}
+
+export function updateSpace(keys: Keys, header: Header, space: Space): Promise<Space> {
+  return withCurrentSpace(keys, header, space, (current, member, tx, ref) => {
+    if (member.role === 'viewer') throw accessChanged()
+    const owner = current.members.find(item => item.role === 'owner')!
+    const nextOwner = space.members.find(item => item.role === 'owner')
+    if (owner.uid !== nextOwner?.uid) throw accessChanged()
+    for (const proposed of space.members) {
+      const prior = current.members.find(item => item.uid === proposed.uid)
+      if (prior && proposed.publicKey !== prior.publicKey) {
+        throw new Notice('Remove this member first, then verify their new code before adding them back.')
+      }
+    }
+    if (member.role === 'editor') {
+      if (space.name !== current.name || space.members.length !== current.members.length ||
+          current.members.some((item, index) => {
+            const proposed = space.members[index]
+            return proposed.uid !== item.uid || proposed.name !== item.name || proposed.role !== item.role
+          })) throw accessChanged()
+    }
+    const next = { ...space, by: member.uid, rev: current.rev + 1 }
+    tx.set(ref, { ...sealSpace(next), updatedAt: serverTimestamp() })
+    return next
+  })
+}
+
+export function removeSpace(keys: Keys, header: Header, space: Space): Promise<void> {
+  return withCurrentSpace(keys, header, space, (_current, member, tx, ref) => {
+    if (member.role !== 'owner') throw accessChanged()
+    tx.delete(ref)
+  })
+}
+
+export async function backupSpace(keys: Keys, header: Header, space: Space): Promise<void> {
+  const entries = await withCurrentSpace(keys, header, space, current => current.entries)
+  if (!entries.length) throw new Notice('Add an entry before backing up this shared vault.')
+  // Re-encrypt only the saved entries for this account's personal recovery key.
+  const records = entries.map(entry => ({ id: entry.id, ...sealEntry(keys, entry) }))
+  downloadBackup(serializeBackup(keys, header, records), 'Locksmith-shared')
 }

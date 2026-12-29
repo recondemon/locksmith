@@ -23,6 +23,12 @@ Choose **Refresh** for updates from another device. If a save conflicts with ano
 
 Select **Lock vault** when you step away. The vault also locks after five minutes of inactivity. To end your sign-in session, choose **Vault settings → Sign out**.
 
+## Share selected entries
+
+Choose **Shared → New vault** and **Copy personal entry** to review a separate copy before sharing it. Each member can read and export everything in the shared vault. The personal original stays separate. Follow the [shared vault guide](shared-vaults.md) to verify member codes, assign roles and back up the shared entries.
+
+To let someone run a supported status check without access to the value, use a [broker session](agents.md) instead.
+
 ## Receive a secret from someone else
 
 1. Choose **Handoffs → Create link → Copy link** before closing the dialog. Send it privately to one person. Anyone with the link can submit once within 24 hours. The link gives no access to your entries.

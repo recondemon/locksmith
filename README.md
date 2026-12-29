@@ -3,9 +3,9 @@
 [![Checks](https://github.com/recondemon/locksmith/actions/workflows/checks.yml/badge.svg)](https://github.com/recondemon/locksmith/actions/workflows/checks.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-244fc4)](LICENSE)
 
-A self-hosted password manager with browser-side encryption, one-time secret collection and time-limited access for automation.
+A self-hosted password manager for individuals and small teams. Your browser encrypts your entries before saving them to Firestore.
 
-Keep a separate vault for each user. Collect a password without granting access to the vault. Let a local agent check a deployment without giving its model an API token.
+Keep personal entries private, share a vault with trusted teammates or collect a password through a one-time link. A local agent can check a deployment without receiving an API token.
 
 **Early release · No independent security audit yet.** Start with test data. The project provides source code and a local demo. There is no public signup service.
 
@@ -27,9 +27,19 @@ Open the address printed by Vite. Choose **Continue as Alice**, create a disposa
 
 - Choose **Reused passwords** from the type filter to find the two sample logins with the same password.
 - Create a **Handoff** and open the link in a private window. Send a made-up value, return to Alice and refresh the inbox to approve it.
-- Sign out under **Vault settings** and choose **Continue as Bob**. Bob starts with an empty vault.
+- Try [shared vaults](docs/shared-vaults.md) with **Continue as Bob** in a separate private window. Bob starts with an empty vault. Use his member code to add him as a viewer to a new shared vault owned by Alice.
 
 Anyone with access to the demo can choose either test profile. Keep it on localhost. **Ctrl+C** stops the demo and discards the emulated database. The first start downloads emulator files.
+
+## Choose the right access
+
+| Goal | Use |
+| --- | --- |
+| Let someone submit a secret without opening your vault | [One-time handoff](docs/user-guide.md#receive-a-secret-from-someone-else) |
+| Give a teammate the actual credentials | [Shared vault](docs/shared-vaults.md) with Viewer or Editor access |
+| Let an engineer or agent check a service without receiving its token | [Time-limited broker session](docs/agents.md) |
+
+**Every shared vault member can reveal and export all its entries.** Give membership only to people who need the values. Removing access cannot erase copies. Rotate affected credentials at their providers.
 
 ## Run an agent check
 
@@ -47,13 +57,14 @@ For a real session the owner selects a saved token, one operation, one resource 
 
 Use a dedicated Firebase project with Hosting, Google sign-in and Cloud Firestore. A web build alone cannot run the service. By default, every verified Google account can create its own vault on the deployment. [Restrict enrollment](docs/administration.md#restrict-enrollment) before publishing a private instance.
 
-Read the [self-hosting guide](docs/self-hosting.md) for configuration, deployment and validation. The repository has no production deployment workflow.
+Read the [self-hosting guide](docs/self-hosting.md) for configuration, deployment and validation. Existing 0.1 operators should [upgrade the rules before the app](docs/self-hosting.md#upgrade-from-01). The repository has no production deployment workflow.
 
 ## Documentation
 
 | Task | Guide |
 | --- | --- |
 | Generate, store, edit and retrieve secrets | [Using Locksmith](docs/user-guide.md) |
+| Create a team vault, grant access or remove a member | [Shared vaults](docs/shared-vaults.md) |
 | Import files, verify a backup or rotate credentials | [Backup and recovery](docs/recovery.md) |
 | Run locally or deploy to Firebase | [Self-hosting](docs/self-hosting.md) |
 | Restrict access, monitor usage or roll back a release | [Administration](docs/administration.md) |
@@ -65,6 +76,6 @@ Read the [self-hosting guide](docs/self-hosting.md) for configuration, deploymen
 
 ## Scope
 
-This release supports personal vaults, encrypted backups, one-time handoffs and scoped read-only checks. Shared organization vaults, automatic browser filling and hosted account enrollment are outside this release. See the [changelog](CHANGELOG.md).
+Shared vaults support up to 20 members, 200 entries and 500,000 bytes of plaintext each. Automatic browser filling and managed hosting are outside this release. See the [changelog](CHANGELOG.md).
 
 Licensed under [Apache 2.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).

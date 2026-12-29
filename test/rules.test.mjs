@@ -212,3 +212,140 @@ test('links expire 24 hours after creation and can be closed by their owner', as
   await assertFails(updateDoc(doc(sender, linkPath), submission()))
   await setDoc(doc(alex, linkPath), closed)
 })
+
+const spacePath = 'spaces/' + 'Space'.repeat(4)
+const readerPath = 'vaults/blair'
+
+// Synthetic envelopes use distinct fixed-width values for every write.
+function space(rev = 1, readers = ['alex'], editors = [], by = 'alex') {
+  return {
+    owner: 'alex', readers, editors, rev, by, updatedAt: serverTimestamp(),
+    keys: Object.fromEntries(readers.map(uid => [uid, uid.padEnd(43, '_')])),
+    boxes: Object.fromEntries(readers.map(uid => [uid, (rev + '_' + uid).padEnd(107, '_')])),
+    box: String(rev).padEnd(128, '_')
+  }
+}
+
+function listSpaces(db, uid) {
+  return getDocsFromServer(query(collection(db, 'spaces'), where('readers', 'array-contains', uid)))
+}
+
+test('a shared vault starts with its verified owner and a personal vault', async () => {
+  const ref = doc(alex, spacePath)
+  const asBlair = { ...space(1, ['blair'], [], 'blair'), owner: 'blair' }
+  await assertFails(setDoc(doc(blair, spacePath), asBlair))
+  await assertFails(setDoc(doc(alex, 'spaces/short'), space()))
+  await assertFails(setDoc(ref, space(2)))
+  await assertFails(setDoc(ref, space(1, ['alex', 'blair'])))
+  await assertFails(setDoc(ref, { ...space(), owner: 'blair' }))
+  await assertFails(setDoc(ref, { ...space(), editors: ['alex'] }))
+  await assertSucceeds(setDoc(ref, space()))
+  assert.deepEqual((await listSpaces(alex, 'alex')).docs.map(row => row.ref.path), [spacePath])
+  assert.equal((await listSpaces(blair, 'blair')).empty, true)
+  await assertFails(listSpaces(blair, 'alex'))
+  await assertFails(getDocsFromServer(collection(alex, 'spaces')))
+  for (const db of [
+    sender, blair,
+    env.authenticatedContext('alex', { ...claims, email_verified: false }).firestore(),
+    env.authenticatedContext('alex', { ...claims, firebase: { sign_in_provider: 'password' } }).firestore()
+  ]) {
+    await assertFails(getDocFromServer(doc(db, spacePath)))
+    await assertFails(setDoc(doc(db, spacePath), space(2)))
+    await assertFails(deleteDoc(doc(db, spacePath)))
+  }
+  await assertSucceeds(deleteDoc(ref))
+})
+
+test('a reader can open the shared vault but cannot change it or read personal data', async () => {
+  const owner = doc(alex, spacePath)
+  const member = doc(blair, spacePath)
+  const readers = ['alex', 'blair']
+  await setDoc(doc(blair, readerPath), header)
+  await setDoc(doc(alex, itemPath), item)
+  await setDoc(owner, space())
+  await setDoc(owner, space(2, readers))
+  assert.equal((await listSpaces(blair, 'blair')).size, 1)
+  assert.equal((await getDocFromServer(member)).data().owner, 'alex')
+  await assertFails(getDocFromServer(doc(blair, itemPath)))
+  await assertFails(setDoc(member, space(3, readers, [], 'blair')))
+  await assertFails(setDoc(member, space(3, readers, ['blair'], 'blair')))
+  await assertFails(deleteDoc(member))
+  await setDoc(owner, space(3))
+  await assertFails(getDocFromServer(member))
+  assert.equal((await listSpaces(blair, 'blair')).empty, true)
+})
+
+test('only the owner controls membership, role changes and shared vault deletion', async () => {
+  const owner = doc(alex, spacePath)
+  const member = doc(blair, spacePath)
+  const readers = ['alex', 'blair', 'cam']
+  const editors = ['blair']
+  await setDoc(owner, space())
+  await setDoc(owner, space(2, readers, editors))
+  const edit = space(3, readers, editors, 'blair')
+  await assertFails(setDoc(member, edit))
+  await setDoc(doc(blair, readerPath), header)
+  await assertFails(setDoc(member, space(3, readers, editors, 'alex')))
+  await assertFails(setDoc(member, space(3, readers, ['blair', 'cam'], 'blair')))
+  await assertFails(setDoc(member, space(3, ['alex', 'blair'], editors, 'blair')))
+  await assertFails(setDoc(member, space(3, [...readers, 'dee'], editors, 'blair')))
+  await assertFails(setDoc(member, { ...edit, owner: 'blair', editors: ['alex'] }))
+  await assertFails(deleteDoc(member))
+  await assertSucceeds(setDoc(member, edit))
+  await assertFails(setDoc(owner, space(3, readers)))
+  await setDoc(owner, space(4, readers))
+  // Use the correct revision and current ACL so the failed write specifically tests demotion.
+  await assertFails(setDoc(member, space(5, readers, [], 'blair')))
+  await assertSucceeds(getDocFromServer(member))
+  await setDoc(owner, space(5, readers, editors))
+  await setDoc(owner, space(6, ['alex', 'cam']))
+  await assertFails(setDoc(member, space(7, readers, editors, 'blair')))
+  await assertFails(getDocFromServer(member))
+  await assertSucceeds(deleteDoc(owner))
+})
+
+test('each revision requires a new body and fresh envelopes for the exact set of members', async () => {
+  const ref = doc(alex, spacePath)
+  const readers = ['alex', 'blair', 'cam']
+  const current = space(2, readers)
+  const next = space(3, readers)
+  await setDoc(ref, space())
+  await setDoc(ref, current)
+  for (const patch of [
+    { note: 'plaintext' }, { rev: 2 }, { rev: 4 }, { rev: 2.5 },
+    { owner: 'blair' }, { by: 'blair' }, { updatedAt: Timestamp.fromMillis(1) },
+    { readers: ['alex', 'blair', 'blair'] }, { editors: ['alex'] },
+    { editors: ['blair', 'blair'] }, { editors: ['other'] },
+    { box: current.box }, { box: 'A'.repeat(59) }, { box: 'B'.repeat(800002) },
+    { keys: { ...next.keys, blair: 'D'.repeat(43) } },
+    { keys: { ...next.keys, alex: 'D'.repeat(43) } },
+    { boxes: { ...next.boxes, cam: current.boxes.cam } },
+    { boxes: { ...next.boxes, cam: next.boxes.alex } },
+    { boxes: { ...next.boxes, blair: '@'.repeat(107) } },
+    { boxes: { ...next.boxes, cam: 'T'.repeat(106) } },
+    { boxes: { ...next.boxes, other: next.boxes.alex } },
+    { boxes: { alex: next.boxes.alex, cam: next.boxes.cam } },
+    { keys: { alex: next.keys.alex, cam: next.keys.cam, other: next.keys.blair } }
+  ]) await assertFails(setDoc(ref, { ...next, ...patch }))
+  const added = space(3, [...readers, 'dee'])
+  await assertFails(setDoc(ref, { ...added, keys: { ...added.keys, dee: added.keys.alex } }))
+  await assertFails(setDoc(ref, { ...added, keys: { ...added.keys, dee: 'A'.repeat(42) } }))
+  await assertFails(setDoc(ref, { ...added, keys: { ...added.keys, dee: 'A'.repeat(43) + '|' + 'B'.repeat(43) } }))
+  await assertSucceeds(setDoc(ref, next))
+})
+
+test('twenty members can share a revision, edit and revoke, but a twenty-first member is refused', async () => {
+  const ref = doc(alex, spacePath)
+  const member = doc(blair, spacePath)
+  const readers = ['alex', 'blair', ...Array.from({ length: 18 }, (_, index) => 'member-' + index)]
+  const editors = readers.slice(1)
+  await setDoc(doc(blair, readerPath), header)
+  await setDoc(ref, space())
+  await assertFails(setDoc(ref, space(2, [...readers, 'extra'], editors)))
+  await assertSucceeds(setDoc(ref, space(2, readers, editors)))
+  assert.equal((await getDocFromServer(member)).data().readers.length, 20)
+  assert.equal((await listSpaces(blair, 'blair')).size, 1)
+  await assertSucceeds(setDoc(member, space(3, readers, editors, 'blair')))
+  await assertSucceeds(setDoc(ref, space(4, readers.filter(uid => uid !== 'blair'), editors.slice(1))))
+  await assertFails(getDocFromServer(member))
+})

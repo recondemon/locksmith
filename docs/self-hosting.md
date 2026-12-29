@@ -13,7 +13,7 @@ npm ci
 npm run demo
 ```
 
-Open the local URL printed by Vite. Choose **Alice**, create a disposable passphrase and save a fake password. Sign out and choose **Bob** to see a separate vault. To try a handoff, create a link as Alice and open it in a private window while the demo is running.
+Open the local URL printed by Vite. Choose **Continue as Alice**, create a disposable passphrase and save a fake password. In a separate browser profile or private window, open the same URL and choose **Continue as Bob** to see a separate vault. Try the [shared vault walkthrough](shared-vaults.md) with these accounts. To try a handoff, create a link as Alice and open it in a private window while the demo is running.
 
 The demo uses synthetic identities and the `demo-locksmith` emulators on this machine. Anyone with local access can select either identity. Use test data only. Stop with Ctrl+C. The default emulator session discards data on shutdown. Close old tabs before starting another session.
 
@@ -51,8 +51,29 @@ This builds `dist/` and writes `firebase.hosting.json` with the project's authen
 firebase deploy --only hosting,firestore:rules --config firebase.hosting.json --project "$PROJECT_ID"
 ```
 
-Visit `https://<project-id>.web.app` in a fresh browser. Confirm you see Google sign-in, create a test vault, save a synthetic entry, lock it and reopen it from a second browser. Download a backup and preview it with the export passphrase. Confirm a different account sees its own vault or is denied by your policy. Only then consider entering real data.
+Visit `https://<project-id>.web.app` in a fresh browser. Confirm you see Google sign-in, create a test vault, save a synthetic entry, lock it and reopen it from a second browser. Download a backup and preview it with the export passphrase. Confirm a different account sees its own vault or is denied by your policy. Use synthetic data pending independent security review.
 
 If sign-in fails, check pop-up permissions, Google provider setup and authorized domains. For **Vault unavailable**, check that the site's project ID matches the build and that Firestore exists. For **Access unavailable**, review the active rules and UID list. Keep the database in production mode while troubleshooting.
 
 For a smaller screen, see the [mobile sign-in screen](images/demo-mobile.png).
+
+## Upgrade from 0.1
+
+Version 0.2 adds the `spaces` collection for shared vaults. Existing personal vaults and handoffs need no data migration. The old rules deny access to shared vaults.
+
+1. Save the active rules and Hosting release ID. [Verify a backup](recovery.md) first. Use a private checkout of the new release and run `npm ci`.
+2. Merge your existing enrollment restrictions into the new [rules](../firestore.rules). Check that `verified()` applies your policy to both personal and shared vaults. Preserve any custom database location. Test in a separate project before upgrading.
+3. Set `PROJECT_ID` to the existing project ID as above. Rebuild and inspect the generated configuration. Deploy the updated rules first.
+
+   ```sh
+   npm run prepare:hosting -- "$PROJECT_ID"
+   firebase deploy --only firestore:rules --config firebase.hosting.json --project "$PROJECT_ID"
+   ```
+
+4. Confirm the active policy still restricts access as intended, then publish the web app.
+
+   ```sh
+   firebase deploy --only hosting --config firebase.hosting.json --project "$PROJECT_ID"
+   ```
+
+5. Reload the app and open an existing personal vault. With two permitted test accounts, create a shared vault with a synthetic entry, grant viewer access, then remove the viewer and refresh their vault list. Confirm the vault disappears. Recheck that an excluded account remains blocked on a private installation.

@@ -1,11 +1,12 @@
 # Architecture and trust boundaries
 
-Locksmith has a React client on Firebase Hosting and an optional local status broker. Firebase Authentication identifies the account. Firestore rules scope the encrypted records to that account. The user's passphrase unlocks the vault in the browser.
+Locksmith has a React client on Firebase Hosting and an optional local status broker. Firebase Authentication identifies the account. Firestore rules restrict access by personal account or shared vault membership. The user's passphrase unlocks the vault in the browser.
 
 ```mermaid
 flowchart LR
     A[Owner browser] -->|Google sign-in| B[Firebase Authentication]
     A -->|Wrapped key and encrypted records| C[Cloud Firestore]
+    H[Member browser] -->|Encrypted shared revision| C
     D[Sender browser] -->|One sealed submission| C
     A -->|Encrypted grant file| E[Local broker]
     F[CLI, SDK or MCP client] -->|Status request| E
@@ -21,6 +22,7 @@ flowchart LR
 | --- | --- |
 | `vaults/{uid}` | Version, salt and wrapped root key |
 | `vaults/{uid}/items/{id}` | Revision and encrypted record |
+| `spaces/{id}` | Owner, reader and editor UIDs, recipient public keys, sealed keys, encrypted body, revision, writer UID and server timestamp |
 | `handoffs/{id}` | Owner UID and creation time, then the submitted ciphertext and time, or only a closed marker |
 
 The backend can observe identities, record counts, ciphertext sizes, revisions and access patterns. Record names, values, accounts, environment labels and notes are encrypted. Firestore transactions check the unlocked header and expected revisions before edits. Authentication state uses tab session persistence. Locking the vault drops its active keys. Sign out separately to end the Google-backed app session.
@@ -30,6 +32,16 @@ The backend can observe identities, record counts, ciphertext sizes, revisions a
 [The vault module](../src/vault.ts) uses libsodium. A new vault receives a random 32-byte root key. Argon2id derives a wrapping key using a fresh 16-byte salt, three operations and 64 MiB of memory. XChaCha20-Poly1305 protects the root key and individual records, each with a fresh 24-byte nonce. The record ID and revision are authenticated with each entry. The root key derives the data key, the seed for the recipient key pair and a separate backup authentication key.
 
 Changing the passphrase rewraps the same root key. It cannot revoke old copies or force a device that already holds the key to forget it. An encrypted export includes the header, ordered encrypted records and an authentication tag over the snapshot. Earlier formats are read only during [backup import](recovery.md).
+
+## Shared storage
+
+[Shared vaults](shared-vaults.md) use a single document per vault. A member code encodes the Firebase project ID, account UID, recipient public key and a self-reported label. The owner verifies the UID and key separately. There is no trusted directory. The client queries for its UID in the readers list and checks its public key before opening a revision.
+
+On every save the [shared vault module](../src/space.ts) generates a new random content key and nonce. It encrypts the vault name, member labels and entries together with XChaCha20-Poly1305. A libsodium sealed box carries that revision's key to each current member's public key. The authenticated data includes the document ID, revision, writer UID, owner UID, editor list and ordered recipient UIDs, public keys and sealed boxes. The server timestamp is outside the encrypted payload.
+
+[Firestore rules](../firestore.rules) check the authenticated writer, revision, membership and allowed fields. Only the owner may change membership or delete the document. Editors can replace the encrypted body and key envelopes. Viewers have read access. The rules require a new body and changed envelopes, but cannot inspect encrypted data or prove key freshness. Trust editors with the contents and availability of the entire vault, including member labels. The last writer field represents one revision. It provides no signed history.
+
+The client checks the personal header and current revision in a transaction before saving. Removing a member excludes them from subsequent revisions. Earlier keys, copies, open tabs and independent provider or broker access may persist. Rotate affected credentials separately. Each member can create a personal encrypted export of the shared entries. The export excludes membership.
 
 ## One-time collection
 
@@ -46,7 +58,7 @@ The owner initiates a [broker session](agents.md) and uses its one-time public k
 - Authentication of individual records does not prevent a privileged storage operator from deleting records or restoring an older complete snapshot. Maintain separate verified backups.
 - Handoffs authenticate the recipient key supplied in the link, not the sender's identity. Use a trusted channel and check the destination.
 - Anyone with access to the broker socket under the same OS account can invoke its check. The broker provides no protection against a party controlling that account, the executable or its environment.
-- No independent security review has been completed. The repository has no shared organization vault, recovery service or automatic provider rotation.
+- No independent security review has been completed. There is no recovery service or automatic provider rotation.
 
 ## References
 

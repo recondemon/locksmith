@@ -22,7 +22,7 @@ npm run test:rules
 npm run test:browser
 ```
 
-The hosting check builds for a placeholder project and never deploys. The emulators use a demo project. The browser suite creates separate accounts, tests a phone-sized viewport, checks stale edits, exercises a write-only handoff, verifies an encrypted grant and restores an export. Use `VAULT_SCREENSHOTS=test-results` with an empty output folder to capture synthetic examples.
+The hosting check builds for a placeholder project and never deploys. The emulators use a demo project. The browser suite creates separate accounts, tests a phone-sized viewport, checks stale edits, exercises a write-only handoff, verifies an encrypted grant and restores an export. It also checks shared membership, concurrent edits, personal copies, role changes, encrypted shared backups, removal and vault deletion. Use `VAULT_SCREENSHOTS=test-results` with an empty output folder to capture synthetic examples.
 
 ## Pull requests
 

@@ -1,13 +1,15 @@
+import { Detail } from './Detail.tsx'
+import { SharedVaults } from './SharedVaults.tsx'
 import { demoEntries } from './demo.ts'
 import { reusedPasswords } from './quality.ts'
 import { Grant } from './AgentGrant.tsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Archive, Cable, ArrowLeft, ArrowRight, ChevronRight, CirclePlus, Download, FileKey2, FolderKey,
-  Inbox, KeyRound, Link2, LockKeyhole, LogOut, Pencil, Plus, RefreshCw, Search, Send,
+  Archive, Users, ArrowRight, ChevronRight, CirclePlus, Download, FileKey2, FolderKey,
+  Inbox, KeyRound, Link2, LockKeyhole, LogOut, Plus, RefreshCw, Search, Send,
   Settings2, Star, Trash2, Upload
 } from 'lucide-react'
-import { Brand, CopyButton, emptySecret, Fields, messageFor, Modal, PassphraseForm, Problem, Reveal } from './controls.tsx'
+import { Brand, CopyButton, emptySecret, Fields, messageFor, Modal, PassphraseForm, Problem } from './controls.tsx'
 import { draft, ImportForm } from './Import.tsx'
 import {
   clearKeys, identity, kinds, Notice, unlock, type Entry, type Header, type Keys
@@ -16,48 +18,9 @@ import type * as Store from './store.ts'
 import type { RequestRow } from './store.ts'
 
 type Dialog = 'grant' | 'edit' | 'delete' | 'import' | 'link' | 'revoke' | 'settings' | 'change'
-type View = 'All secrets' | 'Favorites' | 'Handoffs'
+type View = 'All secrets' | 'Favorites' | 'Handoffs' | 'Shared'
 
 const date = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
-function Value({ value }: { value: string }) {
-  const [shown, setShown] = useState(false)
-  useEffect(() => {
-    if (!shown) return
-    const timer = setTimeout(() => setShown(false), 20000)
-    function hide() { if (document.hidden) setShown(false) }
-    document.addEventListener('visibilitychange', hide)
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', hide) }
-  }, [shown])
-  return <div className="value row"><code>{shown ? value : '••••••••••••'}</code>
-    <Reveal shown={shown} toggle={() => setShown(!shown)} /><CopyButton text={value} /></div>
-}
-
-function Detail({ entry, reused, grant, edit, toggle, remove, back, busy }: {
-  entry: Entry, reused: boolean, grant: () => void, edit: () => void, toggle: () => void, remove: () => void, back: () => void, busy: boolean
-}) {
-  return <section className="detail">
-    <button className="link back" onClick={back}><ArrowLeft />Back</button>
-    <div className="row">
-      <span className="tile"><KeyRound /></span>
-      <div className="actions">
-        <button className="icon" disabled={busy} onClick={toggle} aria-label={entry.favorite ? 'Remove favorite' : 'Add favorite'}>
-          <Star className={entry.favorite ? 'favorite' : ''} /></button>
-        <button className="secondary" onClick={edit}><Pencil />Edit</button>
-      </div>
-    </div>
-    <h2>{entry.name}</h2><p>{entry.service} · {entry.environment}</p>
-    {entry.account && <><h3>Account</h3><div className="row account">{entry.account}<CopyButton label="Copy account" text={entry.account} /></div></>}
-    <h3>{entry.kind}</h3><Value value={entry.value} />
-    {['Token', 'API key'].includes(entry.kind) && <button className="secondary grant-button" disabled={busy}
-      onClick={grant}><Cable />Grant agent access</button>}
-    {reused && <p className="warn reuse">Another sign-in uses this password. Change it at each service and update the saved entries.</p>}
-    {entry.notes && <><h3>Notes</h3><div className="notes">{entry.notes}</div></>}
-    <div className="row detail-foot"><small>Updated {date(entry.updated)}</small>
-      <button className="icon danger" aria-label="Delete secret" onClick={remove}><Trash2 /></button>
-    </div>
-  </section>
-}
 
 export function Dashboard({ store, keys, header, setHeader, lock }: {
   store: typeof Store, keys: Keys, header: Header, setHeader: (next: Header) => void, lock: () => void
@@ -221,12 +184,15 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
         <div>
           <button aria-current={mode === 'All secrets'} onClick={() => switchView('All secrets')}><FolderKey />All secrets</button>
           <button aria-current={mode === 'Favorites'} onClick={() => switchView('Favorites')}><Star />Favorites</button>
+          <button aria-current={mode === 'Shared'} onClick={() => switchView('Shared')}><Users />Shared</button>
           <button aria-current={mode === 'Handoffs'} onClick={() => { switchView('Handoffs'); void refresh() }}>
             <Inbox />Handoffs{count > 0 && <strong>{count}</strong>}</button>
         </div>
-        <button disabled={!loaded || busy} onClick={() => setModal('import')}><Upload />Import</button>
+        <button disabled={!loaded || busy} title="Import into your personal vault"
+          onClick={() => { switchView('All secrets'); setModal('import') }}><Upload />Import</button>
       </nav>
-      <section className="content">
+      {mode === 'Shared' ? <SharedVaults store={store} keys={keys} header={header}
+        personal={entries} active={!modal} /> : <section className="content">
         <div className="row heading"><h1>{mode}</h1>
           <div className="actions">
             <button className="icon" onClick={() => { setStatus('Refreshing…'); void refresh() }} disabled={busy} aria-label="Refresh"><RefreshCw /></button>
@@ -280,7 +246,7 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
                   onClick={() => save(demoEntries())}>Load sample entries</button>}</>}
           </div>}
         </>}
-      </section>
+      </section>}
     </div>
     {modal && <Modal title={titles[modal]} close={() => { if (!busy || modal === 'link') close() }}>
       {modal === 'grant' && <Grant entry={editing} />}
@@ -324,7 +290,7 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
           close()
           setStatus('Encrypted backup downloaded')
         })}><Download />Download encrypted backup</button>
-        <p className="hint">Backups include saved entries. Restore through Import using the passphrase in effect when you downloaded the backup.</p>
+        <p className="hint">This backup includes personal entries only. Export each shared vault from its own menu. Restore through Import using the passphrase in effect when you downloaded the backup.</p>
         <button className="secondary" onClick={() => { lock(); void store.leave() }}><LogOut />Sign out</button>
       </div>}
       {modal === 'change' && <PassphraseForm change setup submit={async (password, current) => {

@@ -1,6 +1,6 @@
 # Security policy
 
-Locksmith 0.1 is an early self-hosted release. It has not had an independent security audit. Evaluate it with synthetic data before deciding whether it fits your environment.
+Locksmith is an early self-hosted release. It has not had an independent security audit. Evaluate it with synthetic data before deciding whether it fits your environment.
 
 ## Report privately
 
@@ -13,6 +13,7 @@ The current release line receives fixes. Review [release notes](https://github.c
 - Use a dedicated deployment and protect access to the Firebase project, source, build host and Google accounts. Require strong account authentication through your provider.
 - Decide who can create vaults. The default policy permits every verified Google account. Use [restricted enrollment](docs/administration.md#restrict-enrollment) where appropriate.
 - Store an encrypted export and its passphrase separately. Check recovery before making major changes. The operator cannot reset the vault passphrase.
+- Verify each [member code](docs/shared-vaults.md) independently. Every member can read and export all shared entries. Trust editors with the whole vault. After removing a member, rotate affected credentials and stop any relevant broker sessions.
 - Give automation only the approved status interface. The broker must be trusted with the underlying token. Never accept an agent-supplied public key. Restrict and expire the token at the provider.
 - Keep source files, exports and handoff links out of public reports. A leak of a service credential requires revocation or rotation at the service. Changing the vault passphrase alone cannot invalidate an exposed credential.
 

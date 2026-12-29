@@ -1,3 +1,4 @@
+import { checkShared } from './shared-browser.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
@@ -13,7 +14,7 @@ assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, new URL(authOrigin).host)
 const password = 'synthetic only browser fixture'
 const sample = { name: 'PREVIEW_API_TOKEN', value: 'test-only-garden-token' }
 const incoming = { name: 'BUILD_KEY', value: 'first synthetic line\nsecond synthetic line' }
-const privateFields = [password, sample.name, sample.value, incoming.name, 'first synthetic line', 'Sample service',
+const privateFields = ['Product team', 'Archived team', 'Staging build', 'demo-shared-credential', 'demo-edited-credential', password, sample.name, sample.value, incoming.name, 'first synthetic line', 'Sample service',
   'IMPORTED_TOKEN', 'synthetic-import-value', 'SKIPPED_TOKEN', 'updated synthetic value', 'different synthetic passphrase']
 const desktop = { width: 1360, height: 900 }
 const mobile = { width: 390, height: 844 }
@@ -76,7 +77,7 @@ async function signIn(page, existing = false, account = 'Alice') {
   await button(page, 'Add secret').waitFor()
 }
 
-async function checkOtherAccount() {
+async function checkOtherAccount(alice) {
   const other = await openPage(desktop)
   await other.goto(server.resolvedUrls.local[0])
   await signIn(other, false, 'Bob')
@@ -91,6 +92,7 @@ async function checkOtherAccount() {
   await other.getByText(/Another sign-in/).waitFor()
   await button(other, 'Handoffs').click()
   await other.getByText('No handoffs yet').waitFor()
+  await checkShared({ alice, bob: other, sample, button, label, capture, fillSecret, password, mobile, desktop })
   await other.context().close()
 }
 
@@ -219,7 +221,7 @@ try {
   const saved = page.getByRole('button', { name: new RegExp(sample.name) })
   await saved.waitFor()
   await checkGrant(page)
-  await checkOtherAccount()
+  await checkOtherAccount(page)
   await importSelected(page)
   await saved.click()
   await capture(page, 'vault')
@@ -276,7 +278,7 @@ try {
   assert(commits >= 5, 'Expected encrypted Firestore commits')
   assert.equal(sawPlaintext, false, 'Raw fixture data reached Firestore')
   assert.deepEqual(errors, [])
-  console.log('Passed two accounts, desktop/mobile sync, one-time handoff, grant, backup and lock.')
+  console.log('Passed personal and shared vaults, roles, removal, desktop/mobile sync, handoff, grant, backup and lock.')
 } finally {
   await browser?.close()
   await server.close()
