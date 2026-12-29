@@ -49,6 +49,8 @@ Monitor reads, writes and storage in the Firebase console. Unlocking or refreshi
 
 Each shared vault holds up to 20 members including the owner, 200 entries and 500,000 bytes of serialized data before encryption. Each save replaces the full encrypted snapshot. A refresh reads all shared vaults available to the signed-in account and its personal vault header. While a shared vault is open and visible, the app refreshes roughly once a minute and on window focus.
 
+An enabled [browser extension](browser-extension.md) lists matching logins by reading the personal vault header and all encrypted personal entries. Adding a login checks for duplicates using the same reads. A fill checks the header and one selected entry. Updates check the revision before saving. Include these reads in usage estimates.
+
 Before [upgrading](self-hosting.md#upgrade-from-01), record the current release and active rules. Verify a personal backup and a separate backup of each populated shared vault. Test a clean build and a synthetic restore in a separate project.
 
 For rollback, [restore the previous Hosting release](https://firebase.google.com/docs/hosting/manage-hosting-resources) only if it supports the current data format. Redeploy compatible saved rules separately, retaining current access restrictions. A Hosting rollback leaves the database and Authentication users unchanged.

@@ -31,6 +31,19 @@ Open the address printed by Vite. Choose **Continue as Alice**, create a disposa
 
 Anyone with access to the demo can choose either test profile. Keep it on localhost. **Ctrl+C** stops the demo and discards the emulated database. The first start downloads emulator files.
 
+## Try the browser extension
+
+Keep the demo running at `http://127.0.0.1:5173`. Use a second terminal in this folder to open a temporary Chromium profile with the extension and a practice sign-in page.
+
+```sh
+npx playwright-core install chromium --no-shell
+npm run demo:extension
+```
+
+Unlock the demo vault and choose **Vault settings → Enable browser extension**. On the practice tab, choose **Extensions → Locksmith Local Demo → Add login**. Enter a made-up username, generate a password and save it. Choose **Fill** to try it.
+
+The extension matches personal passwords to the exact HTTPS origin and fills only when you choose a login. Save and update passwords directly in the popup. [Installation, supported forms and trust boundaries](docs/browser-extension.md)
+
 ## Choose the right access
 
 | Goal | Use |
@@ -64,6 +77,7 @@ Read the [self-hosting guide](docs/self-hosting.md) for configuration, deploymen
 | Task | Guide |
 | --- | --- |
 | Generate, store, edit and retrieve secrets | [Using Locksmith](docs/user-guide.md) |
+| Save, update and fill a personal login in Chrome | [Browser extension](docs/browser-extension.md) |
 | Create a team vault, grant access or remove a member | [Shared vaults](docs/shared-vaults.md) |
 | Import files, verify a backup or rotate credentials | [Backup and recovery](docs/recovery.md) |
 | Run locally or deploy to Firebase | [Self-hosting](docs/self-hosting.md) |
@@ -76,6 +90,6 @@ Read the [self-hosting guide](docs/self-hosting.md) for configuration, deploymen
 
 ## Scope
 
-Shared vaults support up to 20 members, 200 entries and 500,000 bytes of plaintext each. Automatic browser filling and managed hosting are outside this release. See the [changelog](CHANGELOG.md).
+Shared vaults support up to 20 members, 200 entries and 500,000 bytes of plaintext each. The desktop extension is an unpacked preview. Managed hosting and automatic form submission are outside this release. See the [changelog](CHANGELOG.md).
 
 Licensed under [Apache 2.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).

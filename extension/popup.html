@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Locksmith</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="vault.svg" width="27" height="27" alt="">Locksmith</div>
+    <button id="open" class="link">Open vault <span aria-hidden="true">↗</span></button>
+  </header>
+  <div id="demo" hidden>Local demo · Use test data only</div>
+  <main>
+    <div class="site">
+      <span class="symbol" aria-hidden="true">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+        </svg>
+      </span>
+      <div><span class="eyebrow">Current site</span><h1 id="site">Checking tab…</h1></div>
+    </div>
+    <section id="list" hidden>
+      <div class="row"><h2>Personal logins</h2><span class="count" id="count"></span></div>
+      <div id="entries"></div>
+      <button class="primary wide" id="add"><span aria-hidden="true">＋</span> Add login</button>
+      <p class="hint">Fill shares the selected login with this site. You choose when to sign in.</p>
+    </section>
+    <section id="edit" hidden>
+      <h2 id="heading">Save a login</h2>
+      <form id="login" autocomplete="off" spellcheck="false">
+        <label for="account">Username or email</label>
+        <input id="account" type="text" maxlength="256" required autocapitalize="none" autocomplete="off">
+        <div class="row"><label for="password">Password</label>
+          <button class="link" id="generate" type="button">Generate</button></div>
+        <div class="input">
+          <input id="password" type="password" required maxlength="4096" autocomplete="off" autocapitalize="none">
+          <button id="reveal" class="link" type="button">Show</button>
+        </div>
+        <p class="hint">Saving changes only your personal vault. Set the same password on the site separately.</p>
+        <div class="buttons">
+          <button id="cancel" type="button" class="secondary">Cancel</button>
+          <button id="save" class="primary" type="submit">Save login</button>
+        </div>
+      </form>
+    </section>
+    <p role="status" hidden></p>
+    <p role="alert" hidden></p>
+    <button id="retry" class="secondary wide" hidden>Try again</button>
+  </main>
+  <footer><span>Vault</span> <bdi id="vault"></bdi></footer>
+</body>
+</html>

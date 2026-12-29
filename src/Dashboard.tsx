@@ -2,12 +2,13 @@ import { Detail } from './Detail.tsx'
 import { SharedVaults } from './SharedVaults.tsx'
 import { demoEntries } from './demo.ts'
 import { reusedPasswords } from './quality.ts'
+import { handleExtension } from './extension.ts'
 import { Grant } from './AgentGrant.tsx'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive, Users, ArrowRight, ChevronRight, CirclePlus, Download, FileKey2, FolderKey,
   Inbox, KeyRound, Link2, LockKeyhole, LogOut, Plus, RefreshCw, Search, Send,
-  Settings2, Star, Trash2, Upload
+  Puzzle, Settings2, Star, Trash2, Upload
 } from 'lucide-react'
 import { Brand, CopyButton, emptySecret, Fields, messageFor, Modal, PassphraseForm, Problem } from './controls.tsx'
 import { draft, ImportForm } from './Import.tsx'
@@ -21,6 +22,13 @@ type Dialog = 'grant' | 'edit' | 'delete' | 'import' | 'link' | 'revoke' | 'sett
 type View = 'All secrets' | 'Favorites' | 'Handoffs' | 'Shared'
 
 const date = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const lockAfter = 5 * 60000
+
+function extensionPage() {
+  return window.top === window && location.href === location.origin + '/' &&
+    (location.protocol === 'https:' || (import.meta.env.MODE === 'emulator'
+      && ['127.0.0.1', 'localhost'].includes(location.hostname)))
+}
 
 export function Dashboard({ store, keys, header, setHeader, lock }: {
   store: typeof Store, keys: Keys, header: Header, setHeader: (next: Header) => void, lock: () => void
@@ -39,13 +47,14 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
   const [status, setStatus] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [extensionSession, setExtensionSession] = useState('')
   const active = useRef(false)
   const lastAction = useRef(Date.now())
   const loading = useRef(0)
 
   useEffect(() => {
     function check() {
-      if (Date.now() - lastAction.current >= 5 * 60000) {
+      if (Date.now() - lastAction.current >= lockAfter) {
         lock()
         return false
       }
@@ -64,6 +73,48 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
       document.removeEventListener('visibilitychange', check)
     }
   }, [lock])
+
+  useLayoutEffect(() => {
+    if (!extensionSession || !loaded || !extensionPage()) return
+    const uid = store.auth.currentUser?.uid
+    function blocked() {
+      if (window.locksmithExtension !== bridge || !extensionPage() || !uid ||
+          uid !== store.auth.currentUser?.uid || !keys.root.some(Boolean)) return 'locked'
+      // Background tabs may throttle the inactivity timer.
+      if (Date.now() - lastAction.current >= lockAfter) {
+        lock()
+        return 'locked'
+      }
+      if (document.querySelector('dialog[open]')) return 'busy'
+    }
+    async function bridge(input: unknown): ReturnType<typeof handleExtension> {
+      if (active.current) return { status: 'busy' }
+      const denied = blocked()
+      if (denied) return { status: denied }
+      active.current = true
+      setBusy(true)
+      try {
+        return await handleExtension(input, {
+          session: extensionSession, origin: location.origin, blocked,
+          read: id => store.extensionEntries(keys, header, id),
+          save: async entry => {
+            loading.current++
+            const [saved] = await store.saveEntries(keys, header, [entry], undefined, () => !blocked())
+            if (blocked()) return
+            setEntries(list => [saved, ...list.filter(item => item.id !== saved.id)])
+            setStatus('Login saved from the browser extension')
+          }
+        })
+      } finally {
+        active.current = false
+        setBusy(false)
+      }
+    }
+    window.locksmithExtension = bridge
+    return () => {
+      if (window.locksmithExtension === bridge) delete window.locksmithExtension
+    }
+  }, [extensionSession, loaded, store, keys, header, lock])
 
   async function refresh() {
     const sequence = ++loading.current
@@ -284,6 +335,15 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
       </div>}
       {modal === 'settings' && <div className="stack">
         <p>{store.auth.currentUser?.email}<br />Auto-lock after 5 minutes of inactivity.</p>
+        {extensionPage() && <>
+          <button className="secondary" disabled={busy || !loaded} onClick={() => {
+            setExtensionSession(extensionSession ? '' : crypto.randomUUID())
+            close()
+            setStatus(extensionSession ? 'Browser extension disabled' : 'Browser extension enabled until lock')
+          }}><Puzzle />{extensionSession ? 'Disable browser extension' : 'Enable browser extension'}</button>
+          <p className="hint">Allow the installed extension to fill and save personal passwords until lock.
+            Use the exact HTTPS origin, such as https://example.org, as the Service. Keep this tab open.</p>
+        </>}
         <button className="secondary" disabled={busy} onClick={() => setModal('change')}><KeyRound />Change passphrase</button>
         <button className="secondary" disabled={busy} onClick={() => act(async () => {
           await store.backup(keys, header)

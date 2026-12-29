@@ -23,6 +23,12 @@ Choose **Refresh** for updates from another device. If a save conflicts with ano
 
 Select **Lock vault** when you step away. The vault also locks after five minutes of inactivity. To end your sign-in session, choose **Vault settings → Sign out**.
 
+## Fill a personal login in Chrome
+
+Use the [browser extension](browser-extension.md) with **Type** set to **Password**, the username in **Account** and an exact HTTPS origin such as `https://login.example.org` in **Service**. Keep the site name in **Name or variable**. After each unlock, choose **Vault settings → Enable browser extension** and keep the tab open.
+
+On the sign-in page open the extension, verify the displayed site and choose **Fill** beside the account. Review the fields before signing in. Use **Add login** or **Update** to save a password directly through the popup. These actions change your vault only.
+
 ## Share selected entries
 
 Choose **Shared → New vault** and **Copy personal entry** to review a separate copy before sharing it. Each member can read and export everything in the shared vault. The personal original stays separate. Follow the [shared vault guide](shared-vaults.md) to verify member codes, assign roles and back up the shared entries.

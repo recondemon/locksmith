@@ -47,6 +47,14 @@ The client checks the personal header and current revision in a transaction befo
 
 An owner creates a random ID and sends a link containing that ID and a recipient public key in the URL fragment. The app removes the fragment from browser history on load. Anyone with the link can submit one sealed packet for 24 hours. The sender cannot read the inbox. The owner reviews the packet and confirms the sender independently. Acceptance saves the entry and closes the request in a single transaction. Closed IDs stay reserved.
 
+## Browser extension
+
+The [desktop popup](browser-extension.md) is built for one vault host. It uses temporary access to the active site and scripting permission on the configured vault host. It binds requests to both top-level browser documents. No content script monitors site activity. The user enables the vault interface for one unlocked tab. Locking or reloading drops the interface. The five-minute inactivity check runs on extension requests as well as in the vault UI.
+
+On a toolbar click, the popup gives the exact HTTPS origin to the enabled vault page. The page returns matching personal password labels, IDs, accounts, environments and revisions with a per-enable session identifier. Filling requires a separate selection. The web app verifies the current header, entry revision and origin before releasing that login. The popup checks the active document again and fills eligible fields in the isolated world. The site and its scripts can read the result.
+
+The vault call runs in the main JavaScript environment of the trusted vault page. The session identifier detects changes of unlock state. It cannot authenticate code running on that page. The installed extension itself has access to the vault host. Both the extension files and scripts delivered by the hosting operator must be trusted. Saving passes the entered password to the vault page for normal personal entry encryption and storage.
+
 ## Automation
 
 The owner initiates a [broker session](agents.md) and uses its one-time public key to seal a token, a target, one fixed operation and an expiry. The broker must be trusted with the plaintext token. It verifies the session scope and sends a read-only request to a fixed provider origin. The local client receives a limited result. The broker does not connect to Firestore, fetch the owner's other entries or use the vault passphrase.

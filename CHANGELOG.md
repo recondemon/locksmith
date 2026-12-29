@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 · Browser extension preview
+
+- Save, generate, update and fill personal passwords from an optional desktop Chrome or Chromium popup. Each fill requires a choice and an exact HTTPS site match.
+- Enable access in **Vault settings** for one unlock. The web app keeps the keys and rechecks the selected entry before releasing its password. The popup has no background worker or persistent vault copy.
+- Practice with the extension preloaded in a temporary browser profile and a synthetic sign-in form. The extension does not monitor submissions or submit forms.
+
+[Install or try the extension](docs/browser-extension.md). Upgrade the web app from 0.2 without changing data or Firestore rules. Continue using synthetic data pending independent security review.
+
 ## 0.2.0 · Shared vaults preview
 
 - Create [shared vaults](docs/shared-vaults.md) with a single owner, editors and viewers. Verify a teammate's account ID and public key before granting access.

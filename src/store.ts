@@ -118,6 +118,25 @@ async function loadBoxes() {
   return snapshot.docs.map(row => ({ id: row.id, ...row.data() as RecordBox }))
 }
 
+// A popup can stay open while the vault changes on another device. Re-read the
+// selected personal entry and header together before releasing its password.
+export async function extensionEntries(keys: Keys, header: Header, id?: string): Promise<Entry[]> {
+  unlockedUid(keys)
+  if (id !== undefined) {
+    const ref = doc(account().items, id)
+    return runTransaction(db, async tx => {
+      await checkHeader(tx, header)
+      const row = await tx.get(ref)
+      unlockedUid(keys)
+      return row.exists() ? [readEntry(keys, row.id, row.data() as RecordBox)] : []
+    })
+  }
+  const [current, records] = await Promise.all([getHeader(), loadBoxes()])
+  unlockedUid(keys)
+  if (!sameHeader(current, header)) throw changed()
+  return records.map(row => readEntry(keys, row.id, row))
+}
+
 export async function fetchVault(keys: Keys, header: Header) {
   const ownedLinks = query(handoffs, where('owner', '==', account().uid))
   const [current, records, requests] = await Promise.all([getHeader(), loadBoxes(), getDocs(ownedLinks)])
@@ -147,7 +166,7 @@ async function checkRequest(tx: Transaction, request: RequestRow) {
   return ref
 }
 
-export async function saveEntries(keys: Keys, header: Header, drafts: Entry[], request?: RequestRow) {
+export async function saveEntries(keys: Keys, header: Header, drafts: Entry[], request?: RequestRow, allowed?: () => boolean) {
   if (!drafts.length || drafts.length > 200) throw new Notice('Select between 1 and 200 entries.')
   const { items } = account()
   const updates = drafts.map(entry => {
@@ -164,6 +183,8 @@ export async function saveEntries(keys: Keys, header: Header, drafts: Entry[], r
     for (const { ref, next } of updates) {
       if (next.rev > 1 && (await tx.get(ref)).data()?.rev !== next.rev - 1) throw changed()
     }
+    unlockedUid(keys)
+    if (allowed && !allowed()) throw changed()
     for (const { ref, record } of updates) tx.set(ref, record)
     if (accepted) tx.set(accepted, { closed: true })
   })

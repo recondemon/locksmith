@@ -17,12 +17,16 @@ Open the local URL printed by Vite. Choose **Continue as Alice**, create a dispo
 
 The demo uses synthetic identities and the `demo-locksmith` emulators on this machine. Anyone with local access can select either identity. Use test data only. Stop with Ctrl+C. The default emulator session discards data on shutdown. Close old tabs before starting another session.
 
+To practice saving and filling passwords, follow the [browser extension demo](browser-extension.md#try-the-practice-site). To use a dedicated HTTPS deployment, [build a separate extension](browser-extension.md#install-for-a-self-hosted-instance) for its origin. The extension is optional and stays outside the hosted web bundle.
+
 If you prefer separate terminals, run `npm run emulators` and then `npm run dev`. Leave the Auth and Firestore ports 9198 and 8187 free. Stop the demo before testing.
 
 ```sh
 npm test
 npm run test:rules
 npm run test:browser
+npx playwright-core install chromium --no-shell
+npm run test:extension
 ```
 
 ## Create a dedicated Firebase project
