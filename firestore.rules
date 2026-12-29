@@ -42,33 +42,33 @@ service cloud.firestore {
       }
     }
 
+    // The maps cover exactly the authorized UIDs. Checking fixed-width
+    // values as a list keeps rule evaluation bounded at 20 members. The
+    // length check also rules out embedded separators.
+    function validKeyMap(entries, readers, width, pattern) {
+      let values = entries.values().join('|');
+      return entries.size() == readers.size()
+        && entries.keys().hasOnly(readers)
+        && entries.values().toSet().size() == readers.size()
+        && values.size() == (width + 1) * readers.size() - 1
+        && values.matches(pattern);
+    }
+
+    function validMembers(d) {
+      let ids = d.readers.join('|');
+      return ids.matches('^[A-Za-z0-9_-]{1,128}([|][A-Za-z0-9_-]{1,128})*$')
+        && ids.split('[|]').size() == d.readers.size()
+        && d.readers.toSet().size() == d.readers.size()
+        && d.owner in d.readers
+        && d.editors is list && d.editors.size() < d.readers.size()
+        && d.editors.toSet().size() == d.editors.size()
+        && d.editors.hasOnly(d.readers) && !(d.owner in d.editors)
+        && d['keys'] is map && d.boxes is map
+        && validKeyMap(d['keys'], d.readers, 43, '^[A-Za-z0-9_-]{43}([|][A-Za-z0-9_-]{43})*$')
+        && validKeyMap(d.boxes, d.readers, 107, '^[A-Za-z0-9_-]{107}([|][A-Za-z0-9_-]{107})*$');
+    }
+
     match /spaces/{id} {
-      // The maps cover exactly the authorized UIDs. Checking fixed-width
-      // values as a list keeps rule evaluation bounded at 20 members. The
-      // length check also rules out embedded separators.
-      function validKeyMap(entries, readers, width, pattern) {
-        let values = entries.values().join('|');
-        return entries.size() == readers.size()
-          && entries.keys().hasOnly(readers)
-          && entries.values().toSet().size() == readers.size()
-          && values.size() == (width + 1) * readers.size() - 1
-          && values.matches(pattern);
-      }
-
-      function validMembers(d) {
-        let ids = d.readers.join('|');
-        return ids.matches('^[A-Za-z0-9_-]{1,128}([|][A-Za-z0-9_-]{1,128})*$')
-          && ids.split('[|]').size() == d.readers.size()
-          && d.readers.toSet().size() == d.readers.size()
-          && d.owner in d.readers
-          && d.editors is list && d.editors.size() < d.readers.size()
-          && d.editors.toSet().size() == d.editors.size()
-          && d.editors.hasOnly(d.readers) && !(d.owner in d.editors)
-          && d['keys'] is map && d.boxes is map
-          && validKeyMap(d['keys'], d.readers, 43, '^[A-Za-z0-9_-]{43}([|][A-Za-z0-9_-]{43})*$')
-          && validKeyMap(d.boxes, d.readers, 107, '^[A-Za-z0-9_-]{107}([|][A-Za-z0-9_-]{107})*$');
-      }
-
       function validSpace(d) {
         return id.matches('^[A-Za-z0-9]{20}$')
           && exists(/databases/$(database)/documents/vaults/$(request.auth.uid))
@@ -98,6 +98,180 @@ service cloud.firestore {
       allow update: if verified() && validSpace(request.resource.data)
         && canUpdate(resource.data, request.resource.data);
       allow delete: if owns(resource.data.owner);
+    }
+
+    match /organizations/{id} {
+      function directory() {
+        return get(/databases/$(database)/documents/organizations/$(id)).data;
+      }
+
+      function nextDirectory() {
+        return getAfter(/databases/$(database)/documents/organizations/$(id)).data;
+      }
+
+      function owner(org) {
+        return request.auth.uid == org.owner || request.auth.uid in org.editors;
+      }
+
+      function directoryAction(action) {
+        return action in ['created', 'membership', 'vault-added', 'vault-access'];
+      }
+
+      function entryAction(action) {
+        return action in ['entries-saved', 'entries-deleted', 'login-saved'];
+      }
+
+      function vaultAction(action) {
+        return entryAction(action) || action in ['vault-created', 'vault-rekeyed', 'deposit-accepted'];
+      }
+
+      function logged(event, target, isDirectory) {
+        let path = /databases/$(database)/documents/organizations/$(id)/events/$(event);
+        let record = getAfter(path).data;
+        return !exists(path) && record.target == target
+          && record.by == request.auth.uid && record.at == request.time
+          && (isDirectory ? directoryAction(record.action) : vaultAction(record.action));
+      }
+
+      function encrypted(d, target) {
+        return target.matches('^[A-Za-z0-9]{20}$')
+          && d.event.matches('^[A-Za-z0-9]{20}$')
+          && d.by == request.auth.uid && d.updatedAt == request.time
+          && d.rev is int && d.rev >= 1 && d.rev <= 9007199254740991
+          && d.readers is list && d.readers.size() >= 1 && d.readers.size() <= 20
+          && validMembers(d) && encoded(d.box, 60, 800000)
+          && logged(d.event, target, 'use' in d);
+      }
+
+      function revised(d, old) {
+        return d.rev == old.rev + 1
+          && d.box != old.box && !d.boxes.values().hasAny(old.boxes.values())
+          && d['keys'].diff(old['keys']).changedKeys().size() == 0;
+      }
+
+      // The directory shares the roster. Each vault has its own keys.
+      // The primary owner and co-owners have equal management rights.
+      function validDirectory(d) {
+        return d.keys().hasOnly(['owner', 'readers', 'editors', 'keys', 'boxes', 'box',
+            'rev', 'by', 'updatedAt', 'event', 'use', 'deposit'])
+          && d.use is map && d.use.keys().hasOnly(d.readers)
+          && d.deposit is map && d.deposit.keys().hasOnly(d.readers)
+          && owner(d) && encrypted(d, id)
+          && exists(/databases/$(database)/documents/vaults/$(request.auth.uid));
+      }
+
+      allow read: if verified() && request.auth.uid in resource.data.readers;
+      allow create: if owns(request.resource.data.owner)
+        && request.resource.data.rev == 1
+        && request.resource.data.readers == [request.auth.uid]
+        && validDirectory(request.resource.data);
+      // The author must be an owner both before and after the transaction.
+      allow update: if verified() && owner(resource.data)
+        && validDirectory(request.resource.data)
+        && revised(request.resource.data, resource.data);
+
+      match /vaults/{vid} {
+        // A membership change and vault rewraps may commit together. Use the
+        // existing directory for authority and the new one for recipient keys.
+        function validVault(d) {
+          let org = nextDirectory();
+          return d.keys().hasOnly(['owner', 'readers', 'editors', 'keys', 'boxes', 'box',
+              'rev', 'by', 'updatedAt', 'event'])
+            && d.owner == org.owner && d.readers.hasOnly(org.readers)
+            && d.editors.hasAll(org.editors)
+            && d['keys'].diff(org['keys']).changedKeys().size() == 0
+            && encrypted(d, vid);
+        }
+
+        function canEdit(d, old) {
+          let org = directory();
+          return owner(org) || (request.auth.uid in org.readers && request.auth.uid in old.editors
+            && d.diff(old).affectedKeys().hasOnly(['box', 'boxes', 'rev', 'by', 'updatedAt', 'event']));
+        }
+
+        allow read: if verified() && request.auth.uid in directory().readers
+          && request.auth.uid in resource.data.readers;
+        allow create: if verified() && owner(nextDirectory())
+          && request.resource.data.rev == 1 && validVault(request.resource.data);
+        allow update: if verified() && canEdit(request.resource.data, resource.data)
+          && validVault(request.resource.data) && revised(request.resource.data, resource.data);
+      }
+
+      function authorized(org, uid, kind, vid) {
+        return uid in org.readers && kind in ['deposit', 'use']
+          && uid in org[kind] && org[kind][uid] is list && vid in org[kind][uid];
+      }
+
+      match /events/{eid} {
+        // Check the link in both directions. Other actions (e.g. a fill)
+        // are client-reported and restricted to the corresponding role.
+        function allowedAction(d, org) {
+          let vault = /databases/$(database)/documents/organizations/$(id)/vaults/$(d.target);
+          return (directoryAction(d.action) && d.target == id && org.event == eid)
+            || (vaultAction(d.action) && (owner(org) || entryAction(d.action))
+              && getAfter(vault).data.event == eid)
+            || (d.action == 'login-filled' && request.auth.uid in getAfter(vault).data.readers)
+            || (d.action == 'deposit-sent' && authorized(org, d.by, 'deposit', d.target))
+            || (d.action == 'use-requested' && authorized(org, d.by, 'use', d.target))
+            || (d.action in ['backup', 'request-closed', 'result-posted', 'grant-issued'] && owner(org));
+        }
+
+        function event(d) {
+          let org = nextDirectory();
+          return eid.matches('^[A-Za-z0-9]{20}$')
+            && request.auth.uid in org.readers
+            && d.keys().hasOnly(['by', 'at', 'action', 'target'])
+            && d.by == request.auth.uid && d.at == request.time
+            && d.target.matches('^[A-Za-z0-9]{20}$')
+            && allowedAction(d, org);
+        }
+
+        allow read: if verified() && owner(directory());
+        allow create: if verified() && event(request.resource.data);
+      }
+
+      match /requests/{rid} {
+        function validRequest(d) {
+          return rid.matches('^[A-Za-z0-9]{20}$')
+            && d.keys().hasOnly(['kind', 'vault', 'by', 'createdAt', 'packet'])
+            && d.by == request.auth.uid && d.createdAt == request.time
+            && d.vault.matches('^[A-Za-z0-9]{20}$')
+            && encoded(d.packet, 100, 700000)
+            && authorized(directory(), d.by, d.kind, d.vault);
+        }
+        allow create: if verified() && validRequest(request.resource.data);
+        allow read, delete: if verified() && owner(directory());
+      }
+
+      match /results/{rid} {
+        // Output is limited to the broker's state enums or a bounded count.
+        function validSummary(d) {
+          return d.count is int && d.more is bool &&
+            ((d.operation == 'sentry-issues' && d.state == 'count' && d.count >= 0 && d.count <= 100)
+            || (d.count == -1 && !d.more &&
+              ((d.operation == 'github-ci' && d.state in ['queued', 'in_progress', 'requested',
+                'waiting', 'pending', 'success', 'failure', 'cancelled', 'skipped', 'timed_out',
+                'action_required', 'stale', 'neutral', 'startup_failure', 'empty'])
+              || (d.operation == 'vercel-deployment' && d.state in ['QUEUED', 'INITIALIZING',
+                'BUILDING', 'READY', 'ERROR', 'CANCELED', 'BLOCKED', 'empty']))));
+        }
+
+        function matchesRequest(d) {
+          let path = /databases/$(database)/documents/organizations/$(id)/requests/$(rid);
+          let source = get(path).data;
+          return source.kind == 'use' && d.to == source.by && d.vault == source.vault
+            && authorized(directory(), d.to, 'use', d.vault) && !existsAfter(path);
+        }
+
+        allow read: if verified() && request.auth.uid in directory().readers
+          && resource.data.to == request.auth.uid;
+        allow create: if verified() && owner(directory())
+          && request.resource.data.keys().hasOnly(['to', 'vault', 'operation', 'state',
+              'count', 'more', 'by', 'createdAt'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && validSummary(request.resource.data) && matchesRequest(request.resource.data);
+      }
     }
 
     match /handoffs/{id} {

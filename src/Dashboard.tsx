@@ -1,3 +1,7 @@
+import { WorkspacePicker } from './WorkspacePicker.tsx'
+import { OrganizationDesk } from './OrganizationDesk.tsx'
+import type { Organization } from './organization.ts'
+import { Building2, ChevronsUpDown, UserRound } from 'lucide-react'
 import { Detail } from './Detail.tsx'
 import { SharedVaults } from './SharedVaults.tsx'
 import { demoEntries } from './demo.ts'
@@ -18,7 +22,7 @@ import {
 import type * as Store from './store.ts'
 import type { RequestRow } from './store.ts'
 
-type Dialog = 'grant' | 'edit' | 'delete' | 'import' | 'link' | 'revoke' | 'settings' | 'change'
+type Dialog = 'workspace' | 'grant' | 'edit' | 'delete' | 'import' | 'link' | 'revoke' | 'settings' | 'change'
 type View = 'All secrets' | 'Favorites' | 'Handoffs' | 'Shared'
 
 const date = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -48,6 +52,8 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [extensionSession, setExtensionSession] = useState('')
+  const [organization, setOrganization] = useState<Organization>()
+  const client = useMemo(() => store.organizationClient(keys, header), [store, keys, header])
   const active = useRef(false)
   const lastAction = useRef(Date.now())
   const loading = useRef(0)
@@ -94,10 +100,13 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
       active.current = true
       setBusy(true)
       try {
+        const work = client.extension(() => !blocked())
         return await handleExtension(input, {
           session: extensionSession, origin: location.origin, blocked,
-          read: id => store.extensionEntries(keys, header, id),
-          save: async entry => {
+          destinations: work.destinations,
+          read: (id, dest, rev, filling) => dest ? work.read(id, dest, rev, filling) : store.extensionEntries(keys, header, id),
+          save: async (entry, dest, rev) => {
+            if (dest) return work.save(entry, dest, rev)
             loading.current++
             const [saved] = await store.saveEntries(keys, header, [entry], undefined, () => !blocked())
             if (blocked()) return
@@ -114,7 +123,7 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
     return () => {
       if (window.locksmithExtension === bridge) delete window.locksmithExtension
     }
-  }, [extensionSession, loaded, store, keys, header, lock])
+  }, [extensionSession, loaded, store, keys, header, lock, client])
 
   async function refresh() {
     const sequence = ++loading.current
@@ -217,7 +226,14 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
   const current = visible.find(entry => entry.id === selected) ?? visible[0]
   const count = links.filter(link => link.packet).length
   const match = request?.secret && entries.find(item => identity(item) === identity(editing))
+  function chooseOrg(org?: Organization) {
+    setOrganization(org)
+    switchView('All secrets')
+    setStatus('')
+    close()
+  }
   const titles = {
+    workspace: 'Switch workspace',
     grant: 'Grant agent access',
     edit: request ? 'Review handoff' : editing.id ? 'Edit secret' : 'Add secret',
     delete: 'Delete secret?', import: 'Import secrets', link: 'Handoff link',
@@ -226,11 +242,17 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
 
   return <main className="vault">
     <header><Brand /><div className="actions">
+      <button className={'workspace-toggle' + (organization ? ' company' : '')} aria-label="Switch workspace"
+        disabled={busy} onClick={() => { setError(''); setModal('workspace') }}>
+        {organization ? <Building2 /> : <UserRound />}<bdi>{organization?.name ?? 'Personal'}</bdi><ChevronsUpDown />
+      </button>
       <button className="icon" aria-label="Vault settings" onClick={() => setModal('settings')}><Settings2 /></button>
       <button className="secondary" onClick={lock}><LockKeyhole />Lock vault</button>
     </div></header>
     {import.meta.env.MODE === 'emulator' && <div className="banner">Local demo · Use test data only · Changes are lost when the emulators stop.</div>}
-    <div className="workspace">
+    {organization ? <OrganizationDesk key={organization.id} org={organization} client={client} setOrg={setOrganization}
+      uid={store.auth.currentUser!.uid} decode={store.decodeMember} newId={store.newEntryId} active={!modal} />
+    : <div className="workspace">
       <nav>
         <div>
           <button aria-current={mode === 'All secrets'} onClick={() => switchView('All secrets')}><FolderKey />All secrets</button>
@@ -298,8 +320,11 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
           </div>}
         </>}
       </section>}
-    </div>
+    </div>}
     {modal && <Modal title={titles[modal]} close={() => { if (!busy || modal === 'link') close() }}>
+      {modal === 'workspace' && <WorkspacePicker client={client} choose={chooseOrg} current={organization}
+        code={store.sharingCode(keys)} publicKey={store.decodeMember(store.sharingCode(keys)).publicKey}
+        uid={store.auth.currentUser!.uid} busy={busy} create={name => void act(async () => chooseOrg(await client.create(name)))} />}
       {modal === 'grant' && <Grant entry={editing} />}
       {modal === 'edit' && <form className="stack" autoComplete="off" spellCheck={false} onSubmit={event => {
         event.preventDefault()
@@ -341,16 +366,16 @@ export function Dashboard({ store, keys, header, setHeader, lock }: {
             close()
             setStatus(extensionSession ? 'Browser extension disabled' : 'Browser extension enabled until lock')
           }}><Puzzle />{extensionSession ? 'Disable browser extension' : 'Enable browser extension'}</button>
-          <p className="hint">Allow the installed extension to fill and save personal passwords until lock.
+          <p className="hint">Allow the extension to fill and save passwords in your personal and authorized work vaults until lock.
             Use the exact HTTPS origin, such as https://example.org, as the Service. Keep this tab open.</p>
         </>}
         <button className="secondary" disabled={busy} onClick={() => setModal('change')}><KeyRound />Change passphrase</button>
-        <button className="secondary" disabled={busy} onClick={() => act(async () => {
+        {!organization && <><button className="secondary" disabled={busy} onClick={() => act(async () => {
           await store.backup(keys, header)
           close()
           setStatus('Encrypted backup downloaded')
         })}><Download />Download encrypted backup</button>
-        <p className="hint">This backup includes personal entries only. Export each shared vault from its own menu. Restore through Import using the passphrase in effect when you downloaded the backup.</p>
+        <p className="hint">This backup includes personal entries only. Export each shared vault from its own menu. Restore through Import using the passphrase in effect when you downloaded the backup.</p></>}
         <button className="secondary" onClick={() => { lock(); void store.leave() }}><LogOut />Sign out</button>
       </div>}
       {modal === 'change' && <PassphraseForm change setup submit={async (password, current) => {

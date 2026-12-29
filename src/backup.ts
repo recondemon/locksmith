@@ -6,6 +6,7 @@ import {
 
 export const maxBackupSize = 50_000_000
 const format = 'locksmith-v1'
+type Format = typeof format | 'locksmith-work-v1'
 const encoding = sodium.base64_variants.URLSAFE_NO_PADDING
 type Row = RecordBox & { id: string, format?: 'legacy-v1' }
 
@@ -31,16 +32,16 @@ function checkRows(rows: Row[], legacy: boolean) {
   }
 }
 
-function snapshot(header: Header, rows: Row[]) {
+function snapshot(header: Header, rows: Row[], format: Format) {
   const { version, salt, box } = header
   return { format, header: { version, salt, box }, records: rows.map(({ id, rev, box }) => ({ id, rev, box })) }
 }
 
-export function serializeBackup(keys: Keys, header: Header, rows: Row[]) {
+export function serializeBackup(keys: Keys, header: Header, rows: Row[], mode: Format = format) {
   if (!keys.root.some(byte => byte !== 0)) throw new Notice('Unlock your vault and try again.')
   checkRows(rows, false)
   for (const row of rows) readEntry(keys, row.id, row)
-  const payload = snapshot(header, rows)
+  const payload = snapshot(header, rows, mode)
   const key = manifestKey(keys)
   try {
     const mac = sodium.to_base64(sodium.crypto_auth(JSON.stringify(payload), key), encoding)
@@ -64,12 +65,12 @@ function readDeposit(keys: Keys, row: Row): Entry {
   } finally { sodium.memzero(bytes) }
 }
 
-export function restoreBackup(text: string, passphrase: string): Entry[] {
+export function restoreBackup(text: string, passphrase: string, mode: Format = format): Entry[] {
   try {
     valid(text.length <= maxBackupSize)
     const file = JSON.parse(text)
-    const legacy = file.format === legacyFormat
-    valid(legacy || file.format === format)
+    const legacy = mode === format && file.format === legacyFormat
+    valid(legacy || file.format === mode)
     valid(Object.keys(file).length === (legacy ? 3 : 4) && Object.keys(file.header).length === 3)
     checkRows(file.records, legacy)
     const keys = legacy ? openHeader(file.header, passphrase, legacyProfile) : unlock(file.header, passphrase)
@@ -78,7 +79,7 @@ export function restoreBackup(text: string, passphrase: string): Entry[] {
         valid(typeof file.mac === 'string' && /^[\w-]{43}$/.test(file.mac))
         const key = manifestKey(keys)
         try {
-          const payload = JSON.stringify(snapshot(file.header, file.records))
+          const payload = JSON.stringify(snapshot(file.header, file.records, mode))
           valid(sodium.crypto_auth_verify(sodium.from_base64(file.mac, encoding), payload, key))
         } finally { sodium.memzero(key) }
       }

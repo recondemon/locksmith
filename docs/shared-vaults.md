@@ -1,5 +1,7 @@
 # Share a vault with a small team
 
+**Shared** under Personal has one fixed owner. Choose an [organization workspace](organizations.md) if you need owner succession, restricted roles, work backups or a work destination in the browser extension.
+
 Give membership only to people who should know **every secret** in this vault, including future additions. Even a viewer can reveal, copy and export values. Use a different vault for each group of readers.
 
 | What the person needs | What to give them |

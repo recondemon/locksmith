@@ -24,9 +24,9 @@ h2 { font-size: 14px; font-weight: 650; }
 .card small { margin-top: 3px; color: #4a5f7c; }
 .card > div:first-child { min-width: 0; }
 .card .buttons { flex: none; gap: 7px; }
-button, input { font: inherit; border-radius: 9px; }
+button, input, select { font: inherit; border-radius: 9px; }
 button { display: inline-flex; justify-content: center; align-items: center; gap: 5px; padding: 9px 13px; font-size: 13px; font-weight: 620; cursor: pointer; border: 1px solid transparent; }
-button:focus-visible, input:focus-visible { outline: 2px solid #2656e0; outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #2656e0; outline-offset: 2px; }
 button:disabled { cursor: wait; opacity: .65; }
 button.link { padding: 4px 2px; color: #244fc4; background: transparent; }
 button.link:hover { text-decoration: underline; }
@@ -38,7 +38,7 @@ button.link:hover { text-decoration: underline; }
 label { display: block; font-size: 13px; font-weight: 600; }
 form { padding-top: 13px; }
 form .row { margin-top: 10px; }
-input { display: block; width: 100%; margin-top: 5px; padding: 10px; border: 1px solid #c8d5ee; background: white; color: inherit; }
+input, select { display: block; width: 100%; margin-top: 5px; padding: 10px; border: 1px solid #c8d5ee; background: white; color: inherit; }
 input:read-only { background: #eef2f8; }
 .input { position: relative; }
 #password { font-family: ui-monospace, monospace; padding-right: 60px; }
@@ -50,3 +50,7 @@ p[role] { margin-top: 12px; padding: 12px; border-radius: 9px; font-size: 13px; 
 p[role=status] { color: #135740; background: #e1f5ed; }
 p[role=alert] { color: #8b3020; background: #ffede8; }
 #retry { margin-top: 12px; }
+#destination { margin-bottom: 14px; padding: 8px; font-size: 13px; text-overflow: ellipsis; }
+#audience { display: flex; gap: 9px; align-items: flex-start; margin-top: 12px; padding: 10px;
+  background: #fff3dd; color: #714118; font-weight: 450; font-size: 12px; border-radius: 9px; }
+#confirm-work { flex: none; width: 16px; height: 16px; margin: 1px 0 0; accent-color: #2553d8; }

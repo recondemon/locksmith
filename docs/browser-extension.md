@@ -1,4 +1,4 @@
-# Save and fill personal logins
+# Save and fill personal and work logins
 
 Locksmith includes an optional Manifest V3 extension for desktop Chrome and Chromium. It works with one open, unlocked Locksmith tab. You choose when to save or fill. The extension never monitors submissions, reads a password out of a page or clicks Sign in.
 
@@ -30,7 +30,7 @@ Close the temporary browser to end the practice session. Stop the local demo wit
 
 ## Install for a self-hosted instance
 
-Upgrade the web app to 0.3 or later first. Use the [self-hosting guide](self-hosting.md) and a dedicated, trusted vault hostname. From 0.2, this feature needs no Firestore rule or data changes. From 0.1, [upgrade the rules first](self-hosting.md#upgrade-from-01). Keep your private enrollment policy.
+Upgrade the web app and Firestore rules to 0.4 or later first. Use the [self-hosting guide](self-hosting.md) and a dedicated, trusted vault hostname. Follow the [upgrade instructions](self-hosting.md#upgrade-to-04) before rebuilding this extension. Keep your private enrollment policy.
 
 1. From a reviewed checkout, run `npm ci`. Build for your own vault's HTTPS origin. Replace the example with your deployment address. Omit paths, ports, usernames, query strings and fragments.
 
@@ -47,7 +47,9 @@ For a manual demo build, run `npm run build:extension -- --demo` and select `bui
 
 ## Which entries appear
 
-Only **personal Password** entries with **Service** set to the exact HTTPS origin appear. A single trailing slash is accepted. Use the lowercase address the popup shows. Keep the recognizable product name in **Name or variable**. Enter the username or email in **Account**. The popup saves new entries under **Web**. Shared vaults, notes, tokens, API keys and handoffs are excluded.
+The popup starts in **Personal** each time. When eligible work vaults exist, use **Workspace and vault** to switch destinations. Select a destination before opening an edit. Confirm the audience before saving or updating a work entry. Viewers can fill. Only editors and owners can save. Members with Use only or Deposit only do not receive these logins. The web app rechecks the organization revision and rejects stale destinations. See [work login examples](organizations.md#save-and-fill-in-the-extension).
+
+Only **Password** entries in the selected destination with **Service** set to the exact HTTPS origin appear. A single trailing slash is accepted. Use the lowercase address the popup shows. Keep the recognizable product name in **Name or variable**. Enter the username or email in **Account**. The popup saves new entries under **Web**. Individually owned Shared vaults, notes, tokens, API keys and handoffs are excluded.
 
 | Current page | Service | Match |
 | --- | --- | --- |
@@ -71,6 +73,6 @@ Only **personal Password** entries with **Service** set to the exact HTTPS origi
 
 The [build script](../scripts/extension.mjs) grants [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) and [scripting](https://developer.chrome.com/docs/extensions/reference/api/scripting) plus host access to the configured vault. Chrome host permission covers the host's paths and ports. The popup checks the exact vault origin and root URL in code, including the demo port. Install only a build you trust with the vault itself.
 
-There is no background worker, permanent script on login sites, extension storage, telemetry or direct network client. The enabled web app handles encryption and Firestore access. The popup requests matching labels first and retrieves a single password when you choose **Fill**. The browser and both pages are part of the trust boundary. Other scripts running in the enabled vault page can call its extension interface. Use a dedicated deployment and a clean browser profile.
+There is no background worker, permanent script on login sites, extension storage, telemetry or direct network client. The enabled web app handles encryption and Firestore access. The popup requests eligible workspace names and matching labels first and retrieves a single password when you choose **Fill**. The browser and both pages are part of the trust boundary. Other scripts running in the enabled vault page can call its extension interface. Use a dedicated deployment and a clean browser profile.
 
 For the implementation, see [the vault interface](../src/extension.ts), [popup](../extension/popup.js), [form handling](../extension/fill.js) and [browser tests](../test/extension-browser.mjs).

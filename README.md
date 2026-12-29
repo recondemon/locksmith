@@ -5,7 +5,7 @@
 
 A self-hosted password manager for individuals and small teams. Your browser encrypts your entries before saving them to Firestore.
 
-Keep personal entries private, share a vault with trusted teammates or collect a password through a one-time link. A local agent can check a deployment without receiving an API token.
+Switch between Personal and organization workspaces. Assign access to individual work vaults, keep credentials with the team when an owner leaves and collect a password through a one-time link. A local agent can check a deployment without receiving an API token.
 
 **Early release · No independent security audit yet.** Start with test data. The project provides source code and a local demo. There is no public signup service.
 
@@ -31,6 +31,14 @@ Open the address printed by Vite. Choose **Continue as Alice**, create a disposa
 
 Anyone with access to the demo can choose either test profile. Keep it on localhost. **Ctrl+C** stops the demo and discards the emulated database. The first start downloads emulator files.
 
+## Separate work and personal credentials
+
+Open **Personal → New organization**. Create a vault for Engineering, Finance or an individual employee. Ask a teammate to send their member code, verify it together and assign access under **Members**. All owners can read every work vault. Other members get only the access you select for each vault. Add a second owner and verify a separate work backup before relying on the workspace.
+
+![An organization workspace with a separate Engineering vault](docs/images/organization.png)
+
+The [organization guide](docs/organizations.md) covers the two-account demo, offboarding, restricted status checks, activity records and independent recovery.
+
 ## Try the browser extension
 
 Keep the demo running at `http://127.0.0.1:5173`. Use a second terminal in this folder to open a temporary Chromium profile with the extension and a practice sign-in page.
@@ -42,14 +50,16 @@ npm run demo:extension
 
 Unlock the demo vault and choose **Vault settings → Enable browser extension**. On the practice tab, choose **Extensions → Locksmith Local Demo → Add login**. Enter a made-up username, generate a password and save it. Choose **Fill** to try it.
 
-The extension matches personal passwords to the exact HTTPS origin and fills only when you choose a login. Save and update passwords directly in the popup. [Installation, supported forms and trust boundaries](docs/browser-extension.md)
+The popup starts in Personal. Choose a work vault to switch lists. The extension matches passwords to the exact HTTPS origin and fills only when you choose a login. Save and update passwords directly in the popup. [Installation, supported forms and trust boundaries](docs/browser-extension.md)
 
 ## Choose the right access
 
 | Goal | Use |
 | --- | --- |
 | Let someone submit a secret without opening your vault | [One-time handoff](docs/user-guide.md#receive-a-secret-from-someone-else) |
-| Give a teammate the actual credentials | [Shared vault](docs/shared-vaults.md) with Viewer or Editor access |
+| Keep credentials under organization ownership | [Work vault](docs/organizations.md) with an assigned role |
+| Let a member send a secret or request a status without read access | [Deposit only or Use only](docs/organizations.md#assign-the-least-access-needed) |
+| Share values under one person's ownership | [Shared vault](docs/shared-vaults.md) with Viewer or Editor access |
 | Let an engineer or agent check a service without receiving its token | [Time-limited broker session](docs/agents.md) |
 
 **Every shared vault member can reveal and export all its entries.** Give membership only to people who need the values. Removing access cannot erase copies. Rotate affected credentials at their providers.
@@ -70,14 +80,15 @@ For a real session the owner selects a saved token, one operation, one resource 
 
 Use a dedicated Firebase project with Hosting, Google sign-in and Cloud Firestore. A web build alone cannot run the service. By default, every verified Google account can create its own vault on the deployment. [Restrict enrollment](docs/administration.md#restrict-enrollment) before publishing a private instance.
 
-Read the [self-hosting guide](docs/self-hosting.md) for configuration, deployment and validation. Existing 0.1 operators should [upgrade the rules before the app](docs/self-hosting.md#upgrade-from-01). The repository has no production deployment workflow.
+Read the [self-hosting guide](docs/self-hosting.md) for configuration, deployment and validation. Existing operators should [upgrade the rules before the app](docs/self-hosting.md#upgrade-to-04). The repository has no production deployment workflow.
 
 ## Documentation
 
 | Task | Guide |
 | --- | --- |
 | Generate, store, edit and retrieve secrets | [Using Locksmith](docs/user-guide.md) |
-| Save, update and fill a personal login in Chrome | [Browser extension](docs/browser-extension.md) |
+| Separate personal and company credentials | [Organizations](docs/organizations.md) |
+| Save, update and fill a login in Chrome | [Browser extension](docs/browser-extension.md) |
 | Create a team vault, grant access or remove a member | [Shared vaults](docs/shared-vaults.md) |
 | Import files, verify a backup or rotate credentials | [Backup and recovery](docs/recovery.md) |
 | Run locally or deploy to Firebase | [Self-hosting](docs/self-hosting.md) |
@@ -90,6 +101,6 @@ Read the [self-hosting guide](docs/self-hosting.md) for configuration, deploymen
 
 ## Scope
 
-Shared vaults support up to 20 members, 200 entries and 500,000 bytes of plaintext each. The desktop extension is an unpacked preview. Managed hosting and automatic form submission are outside this release. See the [changelog](CHANGELOG.md).
+Organizations support up to 20 members and five work vaults. Each work or shared vault holds up to 200 entries and 500,000 bytes of serialized plaintext. The desktop extension is an unpacked preview. Managed hosting and automatic form submission are outside this release. See the [changelog](CHANGELOG.md).
 
 Licensed under [Apache 2.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).

@@ -4,6 +4,12 @@ Each enrolled Google account has one personal vault. The [rules](../firestore.ru
 
 Limit project administration and deployment access. An operator who changes the hosted app can change what happens during unlock. Server clients with privileged IAM access can [bypass Firestore rules](https://firebase.google.com/docs/firestore/security/rules-conditions). Keep deployment credentials away from the web app and automation clients.
 
+## Deployment boundaries
+
+[Organization workspaces](organizations.md) separate data, memberships and encrypted keys within a deployment. The same Firebase project still supplies sign-in, database, hosting and project administration. For independent operators, use separate Firebase projects and dedicated browser profiles. Apps in one project share [Firebase resources](https://firebase.google.com/docs/projects/learn-more). An organization owner's access is scoped to their organization. Project administrators have a separate trust relationship.
+
+The workspace picker lists memberships only on the signed-in deployment. Personal and work vaults on separate deployments require separate sign-ins. An email domain alone never grants or routes access.
+
 ## Restrict enrollment
 
 The default installation accepts every verified Google user. For a small private deployment, keep a **private deployment checkout** with your access policy. Keep real UIDs out of the public repository.
@@ -32,9 +38,13 @@ The default installation accepts every verified Google user. For a small private
 
 5. Confirm an allowed user can open their vault and an excluded user cannot. Repeat after every policy change. CLI deployment [overwrites console edits](https://firebase.google.com/docs/rules/manage-deploy). Preserve the private change when upgrading.
 
-The allowlist gates access to personal and shared vaults. A shared vault also requires membership. Google sign-in can still create an Authentication user. Anyone with a valid handoff link may still deposit one encrypted packet, including a signed-out sender.
+The allowlist gates access to personal, shared and organization vaults. A shared vault also requires membership. Google sign-in can still create an Authentication user. Anyone with a valid handoff link may still deposit one encrypted packet, including a signed-out sender.
 
 ## Offboard a member
+
+For [organization workspaces](organizations.md#protect-continuity-and-remove-access), any remaining owner can remove a departing UID in **Members**. Appoint and verify another owner before the last owner leaves. Review open requests, stop broker sessions and rotate any credentials the person could read. Directory changes rotate keys for affected vaults. Personal entries remain private to that account.
+
+For individually owned **Shared** vaults, follow these additional steps.
 
 1. For a planned owner departure, arrange a replacement vault first. Ownership is fixed. Have the successor create a vault, [restore the entries](recovery.md#shared-vaults) from their own verified export and verify each remaining member before granting access. Once the replacement is confirmed, the outgoing owner can delete the old vault.
 2. Ask each remaining owner to remove the departing account under **Members**. Check the UID. Removing a UID from the deployment allowlist alone leaves its shared memberships in place.
@@ -49,8 +59,10 @@ Monitor reads, writes and storage in the Firebase console. Unlocking or refreshi
 
 Each shared vault holds up to 20 members including the owner, 200 entries and 500,000 bytes of serialized data before encryption. Each save replaces the full encrypted snapshot. A refresh reads all shared vaults available to the signed-in account and its personal vault header. While a shared vault is open and visible, the app refreshes roughly once a minute and on window focus.
 
-An enabled [browser extension](browser-extension.md) lists matching logins by reading the personal vault header and all encrypted personal entries. Adding a login checks for duplicates using the same reads. A fill checks the header and one selected entry. Updates check the revision before saving. Include these reads in usage estimates.
+Each organization supports 20 members and five work vaults. Access changes can read and re-encrypt several vaults at once. Workspaces recheck membership on focus and roughly once a minute while visible. Activity displays the latest 100 events. Older events and results remain stored. Review the storage and retention implications before deploying.
 
-Before [upgrading](self-hosting.md#upgrade-from-01), record the current release and active rules. Verify a personal backup and a separate backup of each populated shared vault. Test a clean build and a synthetic restore in a separate project.
+An enabled [browser extension](browser-extension.md) lists matching logins by reading the personal vault header and all encrypted personal entries. Adding a login checks for duplicates using the same reads. A fill checks the header and one selected entry. Updates check the revision before saving. The popup also lists organization memberships and checks the selected vault's current directory, snapshot and role before work operations. Include these reads in usage estimates.
+
+Before [upgrading](self-hosting.md#upgrade-to-04), record the current release and active rules. Verify a personal backup and a separate backup of each populated shared vault. Test a clean build and a synthetic restore in a separate project.
 
 For rollback, [restore the previous Hosting release](https://firebase.google.com/docs/hosting/manage-hosting-resources) only if it supports the current data format. Redeploy compatible saved rules separately, retaining current access restrictions. A Hosting rollback leaves the database and Authentication users unchanged.

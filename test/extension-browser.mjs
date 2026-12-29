@@ -14,6 +14,10 @@ const account = 'tester@example.test'
 const passphrase = 'synthetic extension test only'
 const initial = 'synthetic-demo-password'
 const replacement = 'synthetic-replacement'
+const organization = 'Example Studio'
+const teamVault = 'Publishing'
+const workAccount = 'publisher@example.test'
+const workPassword = 'synthetic-work-password'
 const screen = process.env.VAULT_SCREENSHOTS
 const fixture = `<!doctype html><title>Test login</title>
 <form method="post" action="/session">
@@ -82,6 +86,15 @@ async function openPopup(root, id, targetId) {
     await until(() => evaluate(button + '?.disabled === false'), selector)
     await evaluate(button + '.click()')
   }
+  async function chooseDestination(value) {
+    await until(() => evaluate('document.querySelector("#destination")?.disabled === false'), 'vault selector')
+    await evaluate(`(() => {
+      const select = document.querySelector('#destination')
+      select.value = ${JSON.stringify(value)}
+      if (select.selectedIndex < 0) throw new Error()
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+  }
   async function capture(name) {
     const size = await evaluate('({width:document.body.scrollWidth,height:document.body.scrollHeight})')
     assert(size.width <= 380 && size.height <= 600)
@@ -96,7 +109,7 @@ async function openPopup(root, id, targetId) {
     await until(async () => !(await root.send('Target.getTargets')).targetInfos
       .some(t => t.targetId === target.targetId), 'popup to close')
   }
-  return { evaluate, click, wait, capture, close }
+  return { evaluate, click, wait, chooseDestination, capture, close }
 }
 
 try {
@@ -123,7 +136,8 @@ try {
     else if (url.origin === 'http://127.0.0.1:9198') url.host = auth
     else if (url.origin === 'http://127.0.0.1:8187') {
       url.host = firestore
-      if ([loginOrigin, passphrase, account, initial, replacement].some(s => req.postData()?.includes(s))) plaintext = true
+      if ([loginOrigin, passphrase, account, initial, replacement, organization, teamVault, workAccount, workPassword]
+        .some(s => req.postData()?.includes(s))) plaintext = true
     } else return route.abort()
     return route.continue({ url: url.href })
   })
@@ -141,12 +155,24 @@ try {
   await button('Create vault').click()
   await button('Add secret').waitFor()
   assert.equal(await vault.evaluate(() => typeof window.locksmithExtension), 'undefined')
+  await button('Switch workspace').click()
+  await button('New organization').click()
+  await vault.getByLabel('Organization name', { exact: true }).fill(organization)
+  await button('Create organization').click()
+  await button('New vault').click()
+  await vault.getByLabel('Vault name', { exact: true }).fill(teamVault)
+  await button('Create work vault').click()
+  await vault.getByRole('heading', { name: teamVault, exact: true }).waitFor()
   await button('Vault settings').click()
   await button('Enable browser extension').click()
   await vault.waitForFunction(() => typeof window.locksmithExtension === 'function')
   await login.bringToFront()
   const popup = await open()
   await popup.wait('No personal logins')
+  // The popup defaults to Personal even while the vault tab is viewing an organization.
+  assert.equal(await popup.evaluate('document.querySelector("#destination").value'), '')
+  const destination = await popup.evaluate('document.querySelector("#destination option:nth-child(2)")?.value')
+  assert.match(destination, /^[a-zA-Z0-9]{20}\/[a-zA-Z0-9]{20}$/)
   await popup.click('#add')
   await popup.click('#generate')
   assert(await popup.evaluate('document.querySelector("#password").value.length === 32'))
@@ -173,14 +199,57 @@ try {
   await popup.click('.card .secondary')
   await popup.wait('Filled.')
   assert.equal(await login.locator('form:valid').count(), 1)
+  // The same site can have different accounts in each vault.
+  await popup.chooseDestination(destination)
+  await popup.wait('No organization logins')
+  assert(!await popup.evaluate('document.body.innerText.includes("' + account + '")'))
+  await popup.click('#add')
+  await popup.wait('Everyone with read access')
+  const audience = await popup.evaluate('document.querySelector("#destination-name").textContent')
+  assert(audience.includes(organization) && audience.includes(teamVault))
+  await popup.evaluate('document.querySelector("#account").value = "' + workAccount + '"')
+  await popup.evaluate('document.querySelector("#password").value = "' + workPassword + '"')
+  assert(!await popup.evaluate('document.querySelector("#login").checkValidity()'))
+  await popup.click('#confirm-work')
+  assert(await popup.evaluate('document.querySelector("#login").checkValidity()'))
+  await popup.capture('extension-work-save')
+  await popup.click('#save')
+  await popup.wait('Login saved in the organization vault.')
+  await popup.wait(workAccount)
+  assert(!await popup.evaluate('document.body.innerText.includes("' + account + '")'))
+  await popup.capture('extension-work-logins')
+  await login.locator('form').evaluate(form => form.reset())
+  await login.locator('[type=password]').evaluate((field, value) => field.pattern = value, workPassword)
+  await popup.click('.card .secondary')
+  await popup.wait('Filled.')
+  assert.equal(await login.locator('form:valid').count(), 1)
+  assert.equal(await login.getByLabel('Username').inputValue(), workAccount)
+  await popup.click('.card .link')
+  assert(!await popup.evaluate('document.querySelector("#confirm-work").checked'))
+  await popup.click('#cancel')
+
+  await popup.chooseDestination('')
+  await popup.wait(account)
+  assert(!await popup.evaluate('document.body.innerText.includes("' + workAccount + '")'))
+  await login.locator('form').evaluate(form => form.reset())
+  await login.locator('[type=password]').evaluate((field, value) => field.pattern = value, replacement)
+  await popup.click('.card .secondary')
+  await popup.wait('Filled.')
+  assert.equal(await login.locator('form:valid').count(), 1)
+  assert.equal(await login.getByLabel('Username').inputValue(), account)
   await popup.close()
 
   await login.goto(otherOrigin)
   const unrelated = await open()
   await unrelated.wait('No personal logins')
   assert(!await unrelated.evaluate('document.body?.innerText.includes("' + account + '")'))
+  await unrelated.chooseDestination(destination)
+  await unrelated.wait('No organization logins')
+  assert(!await unrelated.evaluate('document.body.innerText.includes("' + workAccount + '")'))
   await unrelated.close()
   await vault.bringToFront()
+  await button('Switch workspace').click()
+  await button('Personal').click()
   await vault.getByRole('button', { name: /login.example.test/ }).waitFor()
   await button('Lock vault').click()
   await vault.getByLabel('Vault passphrase').waitFor()
@@ -212,7 +281,7 @@ try {
   assert.equal(await login.locator('input:valid').count(), 0)
   assert.equal(plaintext, false)
   assert.equal(submitted, false)
-  console.log('Passed the real toolbar popup, generation, save, fill, update, origin isolation and lock.')
+  console.log('Passed the real toolbar popup, generation, personal and organization save and fill, confirmation, update, origin isolation and lock.')
 } finally {
   await context?.close()
   await server.close()

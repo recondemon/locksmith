@@ -23,7 +23,9 @@
       <div><span class="eyebrow">Current site</span><h1 id="site">Checking tab…</h1></div>
     </div>
     <section id="list" hidden>
-      <div class="row"><h2>Personal logins</h2><span class="count" id="count"></span></div>
+      <label for="destination">Workspace and vault</label>
+      <select id="destination"></select>
+      <div class="row"><h2 id="category">Personal logins</h2><span class="count" id="count"></span></div>
       <div id="entries"></div>
       <button class="primary wide" id="add"><span aria-hidden="true">＋</span> Add login</button>
       <p class="hint">Fill shares the selected login with this site. You choose when to sign in.</p>
@@ -39,7 +41,11 @@
           <input id="password" type="password" required maxlength="4096" autocomplete="off" autocapitalize="none">
           <button id="reveal" class="link" type="button">Show</button>
         </div>
-        <p class="hint">Saving changes only your personal vault. Set the same password on the site separately.</p>
+        <label id="audience" hidden>
+          <input id="confirm-work" type="checkbox">
+          <span>Save to <strong><bdi id="destination-name"></bdi></strong>. Everyone with read access to this vault can see this password.</span>
+        </label>
+        <p class="hint" id="personal-hint">Saving changes only your personal vault. Set the same password on the site separately.</p>
         <div class="buttons">
           <button id="cancel" type="button" class="secondary">Cancel</button>
           <button id="save" class="primary" type="submit">Save login</button>

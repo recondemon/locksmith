@@ -53,7 +53,7 @@ export function handler(query) {
       phase = 'sent'
       return reply({
         protocolVersion: '2025-06-18', capabilities: { tools: {} },
-        serverInfo: { name: 'locksmith-status', version: '0.3.0' }
+        serverInfo: { name: 'locksmith-status', version: '0.4.0' }
       })
     }
     if (phase !== 'ready') return error(-32002, 'Not initialized', id)

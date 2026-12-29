@@ -4,6 +4,10 @@ Use this when a local tool needs the latest build state or a count of issues. Th
 
 **Keep agents out of vault membership.** A [shared vault](shared-vaults.md) gives even a viewer the underlying credentials. The shared vault owner can select **Grant agent access** on a token or API key. Every member can also copy that credential independently. Removing a member or deleting an entry leaves existing broker sessions running. Stop the broker to end a session early.
 
+## Organization checks
+
+The [Use only workflow](organizations.md#request-a-check-without-seeing-the-token) lets a member send an encrypted request for a supported operation and resource. An owner reviews it in **Inbox**, selects a scoped token from that vault and uses the broker on the owner's trusted machine. The owner pastes the client's JSON output into the review form. The member receives a validated status or count. The app relies on the owner to supply the correct output. No request automatically invokes a provider. Use the CLI or MCP for an approved ongoing session.
+
 ## Try it without an account
 
 On macOS or Linux, install the project dependencies with `npm ci` and use Node 24.12 or newer. Run from the repository root.

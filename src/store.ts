@@ -1,3 +1,4 @@
+import { orgStore } from './orgStore.ts'
 import { initializeApp } from 'firebase/app'
 import {
   browserPopupRedirectResolver, browserSessionPersistence, connectAuthEmulator, GoogleAuthProvider,
@@ -368,4 +369,10 @@ export async function backupSpace(keys: Keys, header: Header, space: Space): Pro
   // Re-encrypt only the saved entries for this account's personal recovery key.
   const records = entries.map(entry => ({ id: entry.id, ...sealEntry(keys, entry) }))
   downloadBackup(serializeBackup(keys, header, records), 'Locksmith-shared')
+}
+
+export function organizationClient(keys: Keys, header: Header) {
+  return orgStore(db, keys, {
+    current: () => unlockedUid(keys), check: tx => checkHeader(tx, header), self: () => self(keys)
+  })
 }

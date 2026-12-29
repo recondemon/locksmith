@@ -16,6 +16,7 @@ const encoding = sodium.base64_variants.URLSAFE_NO_PADDING
 const encode = (bytes: Uint8Array) => sodium.to_base64(bytes, encoding)
 const idPattern = /^[A-Za-z0-9]{20}$/
 const bodyLimit = 500_000
+const sharedDomain = 'Locksmith/space/v1'
 
 function valid(condition: unknown, message = 'Invalid shared vault data.'): asserts condition {
   if (!condition) throw new Notice(message)
@@ -33,7 +34,7 @@ function decode(text: string, length?: number) {
   return bytes
 }
 
-function label(text: string) {
+export function spaceLabel(text: string) {
   valid(typeof text === 'string' && text.trim().length && text.length <= 80
     && !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(text), 'Use a name of 1–80 characters.')
   return text.trim()
@@ -48,14 +49,14 @@ function checkMember(uid: string, publicKey: string) {
 export function makeMember(uid: string, keys: Keys, name: string): Member {
   const publicKey = encode(keys.publicKey)
   checkMember(uid, publicKey)
-  return { uid, publicKey, name: label(name), role: 'owner' }
+  return { uid, publicKey, name: spaceLabel(name), role: 'owner' }
 }
 
 // The code is a public address. Verify it with the intended person separately.
 export function memberCode(project: string, member: Member) {
   checkMember(member.uid, member.publicKey)
   valid(typeof project === 'string' && project.length > 0 && project.length <= 128)
-  const address = [project, member.uid, member.publicKey, label(member.name)]
+  const address = [project, member.uid, member.publicKey, spaceLabel(member.name)]
   return 'ls1.' + encode(sodium.from_string(JSON.stringify(address)))
 }
 
@@ -67,7 +68,7 @@ export function parseMemberCode(project: string, code: string): Member {
     valid(Array.isArray(address) && address.length === 4 && address[0] === project && project)
     const [, uid, publicKey, name] = address
     checkMember(uid, publicKey)
-    return { uid, publicKey, name: label(name), role: 'viewer' }
+    return { uid, publicKey, name: spaceLabel(name), role: 'viewer' }
   } catch {
     throw new Notice('Use a member code from this deployment.')
   }
@@ -93,7 +94,7 @@ function checkedEntries(entries: Entry[]) {
 }
 
 // Firestore may reorder map fields. Use the readers list to order every pair.
-function context(id: string, record: Omit<SpaceRecord, 'box'>) {
+function context(id: string, record: Omit<SpaceRecord, 'box'>, domain: string) {
   const { owner, readers, editors, keys, boxes, rev, by } = record
   valid(typeof id === 'string' && idPattern.test(id) && Number.isSafeInteger(rev) && rev > 0)
   valid(Array.isArray(readers) && readers.length >= 1 && readers.length <= 20
@@ -109,10 +110,10 @@ function context(id: string, record: Omit<SpaceRecord, 'box'>) {
     return [uid, keys[uid], boxes[uid]]
   })
   valid(new Set(Object.values(keys)).size === readers.length, 'Each member needs a different public key.')
-  return JSON.stringify(['Locksmith/space/v1', id, rev, by, owner, editors, recipients])
+  return JSON.stringify([domain, id, rev, by, owner, editors, recipients])
 }
 
-export function sealSpace(space: Space): SpaceRecord {
+export function sealSpace(space: Space, domain = sharedDomain): SpaceRecord {
   fields(space, ['id', 'rev', 'name', 'members', 'entries', 'by'])
   const { id, members, rev, by } = space
   valid(Array.isArray(members) && members.length >= 1 && members.length <= 20, 'A shared vault holds up to 20 members.')
@@ -126,7 +127,7 @@ export function sealSpace(space: Space): SpaceRecord {
   const readers = members.map(m => m.uid)
   const editors = members.filter(m => m.role === 'editor').map(m => m.uid)
   const keys = Object.fromEntries(members.map(m => [m.uid, m.publicKey]))
-  const body = { name: label(space.name), names: members.map(m => label(m.name)), entries: checkedEntries(space.entries) }
+  const body = { name: spaceLabel(space.name), names: members.map(m => spaceLabel(m.name)), entries: checkedEntries(space.entries) }
   const plain = sodium.from_string(JSON.stringify(body))
   const key = sodium.crypto_aead_xchacha20poly1305_ietf_keygen()
   try {
@@ -136,7 +137,7 @@ export function sealSpace(space: Space): SpaceRecord {
       [m.uid, encode(sodium.crypto_box_seal(key, decode(m.publicKey, 32)))]))
     const header = { owner: owners[0].uid, readers, editors, keys, boxes, rev, by }
     const nonce = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES)
-    const cipher = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, context(id, header), null, nonce, key)
+    const cipher = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, context(id, header, domain), null, nonce, key)
     const bytes = new Uint8Array(nonce.length + cipher.length)
     bytes.set(nonce)
     bytes.set(cipher, nonce.length)
@@ -147,14 +148,14 @@ export function sealSpace(space: Space): SpaceRecord {
   }
 }
 
-export function openSpace(id: string, record: SpaceRecord, uid: string, keys: Keys): Space {
+export function openSpace(id: string, record: SpaceRecord, uid: string, keys: Keys, domain = sharedDomain): Space {
   let key: Uint8Array | undefined
   let plain: Uint8Array | undefined
   try {
     const names = ['owner', 'readers', 'editors', 'keys', 'boxes', 'rev', 'by', 'box']
     if (Object.hasOwn(record, 'updatedAt')) names.push('updatedAt')
     fields(record, names)
-    const tag = context(id, record)
+    const tag = context(id, record, domain)
     valid(record.readers.includes(uid) && record.keys[uid] === encode(keys.publicKey))
     valid(typeof record.box === 'string' && record.box.length <= 800000)
     key = sodium.crypto_box_seal_open(decode(record.boxes[uid], 80), keys.publicKey, keys.privateKey)
@@ -166,10 +167,10 @@ export function openSpace(id: string, record: SpaceRecord, uid: string, keys: Ke
     fields(body, ['name', 'names', 'entries'])
     valid(Array.isArray(body.names) && body.names.length === record.readers.length)
     const members = record.readers.map((reader, index): Member => ({
-      uid: reader, publicKey: record.keys[reader], name: label(body.names[index]),
+      uid: reader, publicKey: record.keys[reader], name: spaceLabel(body.names[index]),
       role: reader === record.owner ? 'owner' : record.editors.includes(reader) ? 'editor' : 'viewer'
     }))
-    return { id, rev: record.rev, name: label(body.name), members, entries: checkedEntries(body.entries), by: record.by }
+    return { id, rev: record.rev, name: spaceLabel(body.name), members, entries: checkedEntries(body.entries), by: record.by }
   } catch {
     throw new Notice('Could not verify this shared vault. Refresh and check your access with its owner.')
   } finally {

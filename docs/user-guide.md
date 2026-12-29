@@ -8,6 +8,10 @@ Use the HTTPS address you trust for your vault. Each Google account has a separa
 2. For your first visit, enter and confirm a unique passphrase of at least 16 characters. Choose **Create vault**. Keep a recovery copy of the passphrase separately from your backups. Recovering your Google account cannot reset this passphrase.
 3. On another device, visit the same address, sign in with the same account and choose **Unlock vault**. If you unexpectedly see **Create your vault**, verify the address and account before continuing.
 
+## Choose a workspace
+
+Open the **Personal** button in the top bar to create or select an [organization](organizations.md). Use Personal for individual secrets, one-time handoffs and individually owned shared vaults. Choose a work vault for credentials that should stay with an organization. Check the organization ID and assigned readers before saving. All owners can see every work entry. The app never moves entries based on your email address.
+
 ## Save and retrieve a secret
 
 1. Choose **Add secret**. Enter a recognizable name, service and environment. For example, use `Billing dashboard`, `Example Cloud` and `Production`. Add an account if you manage more than one login.
@@ -23,11 +27,11 @@ Choose **Refresh** for updates from another device. If a save conflicts with ano
 
 Select **Lock vault** when you step away. The vault also locks after five minutes of inactivity. To end your sign-in session, choose **Vault settings → Sign out**.
 
-## Fill a personal login in Chrome
+## Fill a login in Chrome
 
 Use the [browser extension](browser-extension.md) with **Type** set to **Password**, the username in **Account** and an exact HTTPS origin such as `https://login.example.org` in **Service**. Keep the site name in **Name or variable**. After each unlock, choose **Vault settings → Enable browser extension** and keep the tab open.
 
-On the sign-in page open the extension, verify the displayed site and choose **Fill** beside the account. Review the fields before signing in. Use **Add login** or **Update** to save a password directly through the popup. These actions change your vault only.
+On the sign-in page open the extension. Select Personal or the intended work vault, verify the displayed site and choose **Fill** beside the account. Review the fields before signing in. Use **Add login** or **Update** to save a password directly through the popup. These actions change your vault only.
 
 ## Share selected entries
 

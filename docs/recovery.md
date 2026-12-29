@@ -11,6 +11,10 @@
 
 The preview verifies the encrypted records and the complete ordered list in a native backup. It cannot establish whether the credentials still work at their providers. Keep the previous verified copy until its replacement passes this check.
 
+## Organization vaults
+
+Work vaults use a distinct `.locksmith-work` format. An owner sets a separate recovery passphrase for each encrypted export. Personal recovery does not include these entries. To restore, choose the destination work vault, verify its members and use **Work backup → Restore work backup**. See the [organization recovery procedure](organizations.md#recover-work-entries). Review the separate file and passphrase with another owner before a planned departure.
+
 ## Shared vaults
 
 Every member, including a viewer, can export a populated [shared vault](shared-vaults.md). Repeat these steps for each vault you need to recover.

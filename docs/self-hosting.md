@@ -61,12 +61,16 @@ If sign-in fails, check pop-up permissions, Google provider setup and authorized
 
 For a smaller screen, see the [mobile sign-in screen](images/demo-mobile.png).
 
-## Upgrade from 0.1
+## Upgrade to 0.4
 
-Version 0.2 adds the `spaces` collection for shared vaults. Existing personal vaults and handoffs need no data migration. The old rules deny access to shared vaults.
+Version 0.4 adds `organizations` with separate vaults, requests, results and activity events. Update the rules even if you only plan to use the extension. Older rules deny directory reads. Existing personal vaults, shared vaults and handoffs require no migration. No workspaces or memberships are created automatically.
+
+### Upgrade from 0.1
+
+The same steps apply to 0.1, 0.2 and 0.3. The update from 0.1 also adds the `spaces` collection for shared vaults.
 
 1. Save the active rules and Hosting release ID. [Verify a backup](recovery.md) first. Use a private checkout of the new release and run `npm ci`.
-2. Merge your existing enrollment restrictions into the new [rules](../firestore.rules). Check that `verified()` applies your policy to both personal and shared vaults. Preserve any custom database location. Test in a separate project before upgrading.
+2. Merge your existing enrollment restrictions into the new [rules](../firestore.rules). Check that `verified()` applies your policy to personal, shared and organization records. Preserve any custom database location. Test in a separate project before upgrading.
 3. Set `PROJECT_ID` to the existing project ID as above. Rebuild and inspect the generated configuration. Deploy the updated rules first.
 
    ```sh
@@ -81,3 +85,4 @@ Version 0.2 adds the `spaces` collection for shared vaults. Existing personal va
    ```
 
 5. Reload the app and open an existing personal vault. With two permitted test accounts, create a shared vault with a synthetic entry, grant viewer access, then remove the viewer and refresh their vault list. Confirm the vault disappears. Recheck that an excluded account remains blocked on a private installation.
+6. Run the [organization walkthrough](organizations.md#create-an-organization). Verify separate destinations, restricted roles, backup preview and owner succession with test accounts. If using the browser extension, rebuild for this deployment and reload it at `chrome://extensions`. Check both Personal and a work vault on one synthetic sign-in page.

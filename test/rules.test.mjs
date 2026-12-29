@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { after, before, beforeEach, test } from 'node:test'
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing'
 import {
-  collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, query, serverTimestamp,
+  collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, query, runTransaction, serverTimestamp,
   setDoc, setLogLevel, Timestamp, updateDoc, where, writeBatch
 } from 'firebase/firestore'
 
@@ -348,4 +348,238 @@ test('twenty members can share a revision, edit and revoke, but a twenty-first m
   await assertSucceeds(setDoc(member, space(3, readers, editors, 'blair')))
   await assertSucceeds(setDoc(ref, space(4, readers.filter(uid => uid !== 'blair'), editors.slice(1))))
   await assertFails(getDocFromServer(member))
+})
+
+const orgId = 'Team'.repeat(5)
+const vaultId = 'Vault'.repeat(4)
+const orgPath = 'organizations/' + orgId
+const teamVault = orgPath + '/vaults/' + vaultId
+const team = ['alex', 'blair']
+
+function directory(rev = 1, readers = ['alex'], owners = [], by = 'alex') {
+  return { ...space(rev, readers, owners, by), use: {}, deposit: {} }
+}
+
+function logWrite(db, batch, path, data, patch = {}) {
+  const target = path.split('/').at(-1)
+  const action = target === orgId ? 'membership' : 'entries-saved'
+  const event = doc(collection(db, orgPath + '/events'))
+  batch.set(event, { by: data.by, at: serverTimestamp(), target, action, ...patch })
+  batch.set(doc(db, path), { ...data, event: event.id })
+}
+
+function logged(db, path, data, patch) {
+  const batch = writeBatch(db)
+  logWrite(db, batch, path, data, patch)
+  return batch.commit()
+}
+
+async function createOrg() {
+  await setDoc(doc(blair, readerPath), header)
+  const batch = writeBatch(alex)
+  logWrite(alex, batch, orgPath, directory(), { action: 'created' })
+  logWrite(alex, batch, teamVault, space(), { action: 'vault-created' })
+  await batch.commit()
+}
+
+test('an organization requires an enrolled creator and immutable, attributed revision events', async () => {
+  const record = doc(alex, orgPath)
+  const blairOrg = { ...directory(1, ['blair'], [], 'blair'), owner: 'blair' }
+  await assertFails(logged(blair, orgPath, blairOrg))
+  await assertFails(setDoc(record, { ...directory(), event: vaultId }))
+  await assertFails(logged(alex, orgPath, directory(1, team)))
+  await assertFails(logged(alex, orgPath, directory(), { by: 'blair' }))
+  await assertFails(logged(alex, orgPath, directory(), { target: vaultId }))
+  await assertFails(logged(alex, orgPath, directory(), { action: 'unexpected' }))
+  await assertFails(logged(alex, orgPath, directory(), { at: Timestamp.fromMillis(1) }))
+  await assertFails(logged(alex, orgPath, directory(), { details: 'free text' }))
+  await createOrg()
+  const original = (await getDocFromServer(record)).data()
+  const event = doc(alex, orgPath + '/events/' + original.event)
+  await assertFails(deleteDoc(event))
+  await assertFails(updateDoc(event, { action: 'backup' }))
+  await assertFails(setDoc(record, { ...directory(2), event: original.event }))
+  await assertFails(logged(alex, orgPath, directory(3)))
+  await assertFails(logged(alex, orgPath, { ...directory(2), boxes: original.boxes }))
+  await assertFails(logged(alex, orgPath, { ...directory(2), keys: { alex: 'D'.repeat(43) } }))
+  await assertFails(logged(alex, orgPath, { ...directory(2), deposit: { blair: [vaultId] } }))
+  await assertFails(logged(alex, orgPath, { ...directory(2), name: 'free text' }))
+  await assertFails(deleteDoc(record))
+  await assertFails(deleteDoc(doc(alex, teamVault)))
+  for (const db of [sender, blair, env.authenticatedContext('alex', { ...claims, email_verified: false }).firestore()]) {
+    for (const path of [orgPath, teamVault, event.path]) await assertFails(getDocFromServer(doc(db, path)))
+  }
+  assert.equal((await getDocsFromServer(collection(alex, orgPath + '/events'))).size, 2)
+  await assertFails(getDocsFromServer(collection(alex, 'organizations')))
+  const own = query(collection(alex, 'organizations'), where('readers', 'array-contains', 'alex'))
+  assert.equal((await getDocsFromServer(own)).size, 1)
+})
+
+test('members need a separate audience grant for each vault and editors cannot rewrite access', async () => {
+  await createOrg()
+  await logged(alex, orgPath, directory(2, team))
+  const memberVault = doc(blair, teamVault)
+  await assertSucceeds(getDocFromServer(doc(blair, orgPath)))
+  await assertFails(getDocsFromServer(collection(blair, orgPath + '/events')))
+  await assertFails(getDocFromServer(memberVault))
+  await assertFails(getDocFromServer(doc(blair, headerPath)))
+  await assertFails(logged(blair, orgPath, directory(3, team, ['blair'], 'blair')))
+  await assertFails(logged(blair, orgPath + '/vaults/' + orgId, space(1, team, ['blair'], 'blair')))
+  await assertFails(logged(alex, teamVault, space(2, [...team, 'outside'])))
+  await assertFails(logged(alex, teamVault, { ...space(2, team), keys: {
+    alex: space().keys.alex, blair: 'Z'.repeat(43)
+  } }))
+  const list = query(collection(blair, orgPath + '/vaults'), where('readers', 'array-contains', 'blair'))
+  assert.equal((await getDocsFromServer(list)).empty, true)
+  await logged(alex, teamVault, space(2, team))
+  assert.equal((await getDocsFromServer(list)).size, 1)
+  await assertSucceeds(getDocFromServer(memberVault))
+  await assertFails(logged(blair, teamVault, space(3, team, [], 'blair')))
+  await assertFails(logged(blair, teamVault, space(3, team, ['blair'], 'blair')))
+  await logged(alex, teamVault, space(3, team, ['blair']))
+  const changes = space(4, team, ['blair'], 'blair')
+  await assertFails(logged(blair, teamVault, { ...changes, editors: [] }))
+  await assertFails(logged(blair, teamVault, { ...changes, by: 'alex' }))
+  await assertFails(setDoc(memberVault, { ...changes, event: vaultId }))
+  await assertSucceeds(logged(blair, teamVault, changes))
+  await assertFails(logged(blair, teamVault, changes))
+  // The top-level membership check also protects old vault snapshots.
+  await logged(alex, orgPath, directory(3))
+  await assertFails(getDocFromServer(memberVault))
+  await assertFails(getDocsFromServer(list))
+  await assertFails(logged(blair, teamVault, space(5, team, ['blair'], 'blair')))
+})
+
+test('a co-owner can offboard the creator and rekey five vaults in one transaction', async () => {
+  await createOrg()
+  const paths = [teamVault, ...Array.from({ length: 4 }, (_, i) => teamVault.slice(0, -1) + i)]
+  const roster = [...team, ...Array.from({ length: 18 }, (_, i) => 'other-' + i)]
+  for (const path of paths.slice(1)) await logged(alex, path, space())
+  const add = writeBatch(alex)
+  logWrite(alex, add, orgPath, directory(2, roster, ['blair']))
+  for (const path of paths) logWrite(alex, add, path, space(2, roster, ['blair']))
+  await assertSucceeds(add.commit())
+  await assertFails(logged(alex, teamVault, space(3, roster, [])))
+  await assertFails(logged(alex, teamVault, space(3)))
+  const remaining = roster.slice(1)
+  const updated = { ...space(3, remaining, [], 'blair'), owner: 'blair' }
+  await assertSucceeds(runTransaction(blair, async tx => {
+    for (const path of [readerPath, orgPath, ...paths]) await tx.get(doc(blair, path))
+    logWrite(blair, tx, orgPath, { ...updated, use: {}, deposit: {} })
+    for (const path of paths) logWrite(blair, tx, path, updated, { action: 'vault-rekeyed' })
+  }))
+  for (const path of [orgPath, ...paths]) {
+    await assertFails(getDocFromServer(doc(alex, path)))
+    assert.equal((await getDocFromServer(doc(blair, path))).data().owner, 'blair')
+  }
+  await assertFails(getDocsFromServer(collection(alex, orgPath + '/events')))
+  await assertSucceeds(getDocsFromServer(collection(blair, orgPath + '/events')))
+})
+
+const requestPath = orgPath + '/requests/' + 'Inbox'.repeat(4)
+const resultPath = orgPath + '/results/' + 'Inbox'.repeat(4)
+const requestData = kind => ({
+  kind, vault: vaultId, by: 'blair', createdAt: serverTimestamp(), packet: 'P'.repeat(160)
+})
+
+test('deposit and use grants are specific to the member, vault and kind with no vault read access', async () => {
+  await createOrg()
+  const inbox = doc(blair, requestPath)
+  await assertFails(setDoc(inbox, requestData('deposit')))
+  await logged(alex, orgPath, { ...directory(2, team), deposit: { blair: [vaultId] } })
+  const deposit = requestData('deposit')
+  for (const patch of [
+    { by: 'alex' }, { kind: 'use' }, { kind: 'other' }, { vault: orgId },
+    { packet: 'short' }, { packet: 'bad value'.repeat(20) }, { extra: 'details' },
+    { createdAt: Timestamp.fromMillis(1) }
+  ]) await assertFails(setDoc(inbox, { ...deposit, ...patch }))
+  await assertFails(setDoc(doc(sender, requestPath), deposit))
+  await assertSucceeds(setDoc(inbox, deposit))
+  await assertFails(getDocFromServer(inbox))
+  await assertFails(setDoc(inbox, deposit))
+  await assertFails(deleteDoc(inbox))
+  await assertSucceeds(getDocFromServer(doc(alex, requestPath)))
+  await assertFails(getDocFromServer(doc(blair, teamVault)))
+  await assertFails(publish())
+  await deleteDoc(doc(alex, requestPath))
+  await logged(alex, orgPath, { ...directory(3, team), use: { blair: [vaultId] } })
+  await assertFails(setDoc(inbox, deposit))
+  await assertSucceeds(setDoc(inbox, requestData('use')))
+  await assertFails(getDocFromServer(doc(blair, teamVault)))
+})
+
+function resultData() {
+  return {
+    by: 'alex', to: 'blair', vault: vaultId, createdAt: serverTimestamp(),
+    operation: 'github-ci', state: 'success', count: -1, more: false
+  }
+}
+
+function publish(patch = {}, db = alex) {
+  const batch = writeBatch(db)
+  batch.delete(doc(db, requestPath))
+  batch.set(doc(db, resultPath), { ...resultData(), ...patch })
+  return batch.commit()
+}
+
+test('a use request can return only a bounded result to its authorized requester', async () => {
+  await createOrg()
+  await logged(alex, orgPath, { ...directory(2, team), use: { blair: [vaultId] } })
+  await assertFails(publish())
+  await setDoc(doc(blair, requestPath), requestData('use'))
+  await assertFails(setDoc(doc(alex, resultPath), resultData()))
+  await assertFails(publish({ by: 'blair' }, blair))
+  for (const patch of [
+    { to: 'alex' }, { by: 'blair' }, { vault: orgId }, { state: 'free text' },
+    { count: 1 }, { more: true }, { operation: 'unknown' }, { payload: 'extra' },
+    { operation: 'vercel-deployment', state: 'success' },
+    { operation: 'sentry-issues', state: 'count', count: 101 },
+    { operation: 'sentry-issues', state: 'count', count: 2.5 },
+    { operation: 'sentry-issues', state: 'count', count: 2, more: 'yes' }
+  ]) await assertFails(publish(patch))
+  await assertSucceeds(publish())
+  const recipient = doc(blair, resultPath)
+  const own = query(collection(blair, orgPath + '/results'), where('to', '==', 'blair'))
+  assert.equal((await getDocsFromServer(own)).size, 1)
+  assert.equal((await getDocFromServer(recipient)).data().state, 'success')
+  await assertFails(getDocsFromServer(collection(blair, orgPath + '/results')))
+  await assertFails(getDocFromServer(doc(alex, resultPath)))
+  await assertFails(updateDoc(doc(alex, resultPath), { state: 'failure' }))
+  await assertFails(deleteDoc(doc(alex, resultPath)))
+  await logged(alex, orgPath, directory(3))
+  await assertFails(getDocFromServer(recipient))
+  await assertFails(getDocsFromServer(own))
+})
+
+test('a revoked status request can be discarded but cannot produce a new result', async () => {
+  await createOrg()
+  await logged(alex, orgPath, { ...directory(2, team), use: { blair: [vaultId] } })
+  await setDoc(doc(blair, requestPath), requestData('use'))
+  await logged(alex, orgPath, directory(3, team))
+  await assertFails(publish())
+  await assertSucceeds(deleteDoc(doc(alex, requestPath)))
+})
+
+test('activity entries must match the write or an action permitted for this member', async () => {
+  await createOrg()
+  await logged(alex, orgPath, { ...directory(2, team), use: { blair: [vaultId] } })
+  const report = (db, by, action) => setDoc(doc(collection(db, orgPath + '/events')), {
+    by, at: serverTimestamp(), target: vaultId, action
+  })
+  await assertFails(report(alex, 'alex', 'entries-saved'))
+  await assertFails(report(alex, 'alex', 'membership'))
+  await assertFails(logged(alex, teamVault, space(2), { action: 'backup' }))
+  await assertFails(logged(alex, orgPath, directory(3, team), { action: 'login-filled' }))
+  await assertSucceeds(report(blair, 'blair', 'use-requested'))
+  for (const action of ['backup', 'grant-issued', 'deposit-sent', 'login-filled', 'request-closed']) {
+    await assertFails(report(blair, 'blair', action))
+  }
+  await logged(alex, orgPath, directory(3, team))
+  await logged(alex, teamVault, space(2, team, ['blair']))
+  await assertSucceeds(report(blair, 'blair', 'login-filled'))
+  await assertFails(report(blair, 'blair', 'use-requested'))
+  const edit = space(3, team, ['blair'], 'blair')
+  await assertFails(logged(blair, teamVault, edit, { action: 'vault-rekeyed' }))
+  await assertSucceeds(logged(blair, teamVault, edit, { action: 'login-saved' }))
+  await assertSucceeds(report(alex, 'alex', 'backup'))
 })

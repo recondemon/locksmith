@@ -26,6 +26,8 @@ npm run test:extension
 
 The hosting check builds for a placeholder project and never deploys. The emulators use a demo project. The browser suite creates separate accounts, tests a phone-sized viewport, checks stale edits, exercises a write-only handoff, verifies an encrypted grant and restores an export. It also checks shared membership, concurrent edits, personal copies, role changes, encrypted shared backups, removal and vault deletion. Use `VAULT_SCREENSHOTS=test-results` with an empty output folder to capture synthetic examples.
 
+Organization tests cover member verification, role transitions, scoped requests, independent recovery, access removal and a co-owner replacing the founder. Access changes need both Firestore rules coverage and a browser check for stale or cross-workspace data.
+
 The extension suite uses the installed Chrome for synthetic form tests and a separate Playwright Chromium with a disposable profile to exercise the actual toolbar popup. Extension debugging is enabled only in the isolated test browser. Keep browser tests on synthetic sites and emulators. To try the popup interactively, follow the [practice walkthrough](docs/browser-extension.md#try-the-practice-site).
 
 ## Pull requests

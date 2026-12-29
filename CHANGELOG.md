@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 · Organization workspaces preview
+
+- Switch between Personal and organization workspaces. Create up to five independently encrypted work vaults, assign access and appoint co-owners who can offboard the founder.
+- Use separate Viewer, Editor, Use only and Deposit only permissions per vault. Owners review encrypted submissions and return limited results from owner-operated broker checks.
+- Select the workspace and vault in the browser extension. Confirm the audience before saving a work login. Personal and work matches stay separate.
+- Review recent activity and recover a work vault with its own export and recovery passphrase. Personal and shared exports remain compatible.
+
+[Upgrade the Firestore rules, app and extension together](docs/self-hosting.md#upgrade-to-04). Existing entries remain where they are. See the [organization guide](docs/organizations.md). Use synthetic data while independent security review is pending.
+
 ## 0.3.0 · Browser extension preview
 
 - Save, generate, update and fill personal passwords from an optional desktop Chrome or Chromium popup. Each fill requires a choice and an exact HTTPS site match.

@@ -12,6 +12,8 @@ const status = get('[role=status]')
 const list = get('#list')
 const edit = get('#edit')
 const retry = get('#retry')
+const selector = get('#destination')
+const confirmation = get('#confirm-work')
 const messages = {
   site: 'Choose an HTTPS sign-in page outside the vault.',
   multiple: 'Keep just one vault tab open, then try again.',
@@ -26,7 +28,8 @@ const messages = {
   'wrong-site': 'The site changed. Open Locksmith again on the intended sign-in page.',
   error: 'Could not complete this action. Check the site and your unlocked vault, then try again.'
 }
-let target, vault, session, updating
+let target, vault, session, updating, selected
+let destinations = []
 let pending = false
 get('#demo').hidden = !demo
 get('#vault').textContent = vaultOrigin
@@ -39,6 +42,7 @@ function show(message) {
 async function run(task) {
   if (pending) return
   pending = true
+  selector.disabled = true
   error.hidden = true
   retry.hidden = true
   show('')
@@ -48,15 +52,18 @@ async function run(task) {
     if (['locked', 'stale', 'multiple', 'site', 'wrong-site'].includes(err?.message)) {
       clearForm()
       entries.replaceChildren()
+      selector.replaceChildren()
+      destinations = []
       list.hidden = true
       session = undefined
       vault = undefined
     }
     error.textContent = Object.hasOwn(messages, err?.message) ? messages[err.message] : messages.error
     error.hidden = false
-    retry.hidden = !list.hidden || !edit.hidden
+    retry.hidden = !list.hidden || !edit.hidden || Boolean(selected && !session)
   } finally {
     pending = false
+    selector.disabled = false
     document.querySelectorAll('button').forEach(button => { button.disabled = false })
   }
 }
@@ -100,13 +107,15 @@ async function request(action, params = {}) {
   if (tabs.length !== 1) fail(tabs.length ? 'multiple' : 'locked')
   const tabId = tabs[0].id
   if (vault && vault.tabId !== tabId) fail('stale')
+  const scope = selected ? { destination: selected.id, revision: selected.revision } : { destination: '' }
   const [reply] = await chrome.scripting.executeScript({
     target: vault ? { tabId, documentIds: [vault.documentId] } : { tabId, frameIds: [0] },
     world: 'MAIN', func: callVault,
-    args: [vaultOrigin, { action, origin: target.origin, session: session || '', ...params }]
+    args: [vaultOrigin, { action, origin: target.origin, session: session || '', ...scope, ...params }]
   })
   if (!reply?.documentId || reply.frameId !== 0) fail('stale')
   if (reply.result?.status !== 'ok') fail(reply.result?.status || 'locked')
+  if (action === 'list' && (reply.result.destination ?? '') !== scope.destination) fail('stale')
   vault = { tabId, documentId: reply.documentId }
   return reply.result
 }
@@ -124,16 +133,27 @@ async function fill(login) {
   show('Filled. Review the form before signing in.')
 }
 
+function destinationLabel(item) {
+  const [orgId, vaultId] = item.id.split('/')
+  return item.organization + ' · ' + orgId.slice(-6) + ' / ' + item.vault + ' · ' + vaultId.slice(-6)
+}
+
 function clearForm() {
   updating = undefined
   form.reset()
+  get('#destination-name').textContent = ''
   password.type = 'password'
   get('#reveal').textContent = 'Show'
   edit.hidden = true
 }
 function editLogin(login) {
   clearForm()
+  if (selected && !selected.writable) fail('stale')
   updating = login
+  confirmation.required = Boolean(selected)
+  get('#audience').hidden = !selected
+  get('#personal-hint').hidden = Boolean(selected)
+  if (selected) get('#destination-name').textContent = destinationLabel(selected)
   list.hidden = true
   edit.hidden = false
   account.value = login?.account ?? ''
@@ -164,30 +184,56 @@ function card(login) {
   button.className = 'secondary'
   button.textContent = 'Fill'
   button.onclick = () => run(() => fill(login))
-  actions.append(update, button)
+  if (!selected || selected.writable) actions.append(update)
+  actions.append(button)
   row.append(info, actions)
   return row
 }
 
 async function refresh() {
   list.hidden = true
+  entries.replaceChildren()
   target = await inspectTab()
   site.textContent = target.origin
   const response = await request('list')
   if (!response.session || (session && session !== response.session)) fail('stale')
   session = response.session
+  destinations = response.destinations || []
+  if (selected) {
+    const current = destinations.find(item => item.id === selected.id)
+    if (!current || current.revision !== selected.revision || current.writable !== selected.writable) fail('stale')
+    selected = current
+  }
+  selector.replaceChildren(new Option('Personal', ''))
+  for (const item of destinations) {
+    const option = new Option(destinationLabel(item), item.id)
+    option.title = item.id
+    selector.add(option)
+  }
+  selector.value = selected?.id ?? ''
+  selector.title = selected ? destinationLabel(selected) + ' · ' + selected.id : 'Personal'
+  get('#add').hidden = Boolean(selected && !selected.writable)
+  get('#category').textContent = selected
+    ? 'Organization logins' + (selected.writable ? '' : ' · Read only')
+    : 'Personal logins'
   const logins = response.logins
   entries.replaceChildren(...logins.map(card))
   if (!logins.length) {
     const prompt = document.createElement('p')
     prompt.className = 'card'
-    prompt.textContent = 'No personal logins saved for this exact site.'
+    prompt.textContent = selected ? 'No organization logins here for this exact site.' : 'No personal logins saved for this exact site.'
     entries.append(prompt)
   }
   get('#count').textContent = String(logins.length)
   list.hidden = false
 }
 
+selector.onchange = () => run(async () => {
+  const id = selector.value
+  if (id && !destinations.some(item => item.id === id)) fail('stale')
+  selected = id ? destinations.find(item => item.id === id) : undefined
+  await refresh()
+})
 get('#open').onclick = () => run(async () => {
   const tabs = await vaultTabs()
   if (tabs.length > 1) fail('multiple')
@@ -213,12 +259,14 @@ form.onsubmit = event => {
   event.preventDefault()
   void run(async () => {
     const fields = { account: account.value, password: password.value }
+    if (selected) fields.confirmed = confirmation.checked
     const changed = Boolean(updating)
     if (updating) Object.assign(fields, { id: updating.id, rev: updating.rev })
     await inspectTab()
     await request('save', fields)
     clearForm()
-    show(changed ? 'Password updated in your vault.' : 'Login saved in your vault.')
+    const label = selected ? 'the organization vault.' : 'your personal vault.'
+    show((changed ? 'Password updated in ' : 'Login saved in ') + label)
     await refresh()
   })
 }

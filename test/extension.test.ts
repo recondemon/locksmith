@@ -102,3 +102,86 @@ test('lock or a dialog during a read stops the request before returning data or 
   vault.read = async () => { throw new Error('synthetic internal message') }
   assert.deepEqual(await call(fill), { status: 'error' })
 })
+
+const destination = {
+  id: 'a'.repeat(20) + '/' + 'b'.repeat(20), revision: 8,
+  organization: 'Sample Company', vault: 'Engineering', writable: true
+}
+const work = { destination: destination.id, revision: destination.revision, session }
+const companyLogin = { ...login, account: 'engineer@example.test', value: 'synthetic work password' }
+
+test('work and personal login selection stay separate even with identical origins and entry IDs', async () => {
+  const { vault, call } = fixture()
+  vault.destinations = async () => [{ ...destination, ignored: 'synthetic internal metadata' }]
+  const reads: unknown[] = []
+  vault.read = async (id, target, revision, filling) => {
+    reads.push({ id, target, revision, filling })
+    return target ? [companyLogin] : [login]
+  }
+  for (const [scope, entry] of [[{}, login], [work, companyLogin]] as const) {
+    const { id, rev, name, account, environment } = entry
+    assert.deepEqual(await call({ ...list, ...scope }), {
+      status: 'ok', session, destinations: [destination],
+      destination: entry === login ? '' : destination.id,
+      logins: [{ id, rev, name, account, environment }]
+    })
+    assert.deepEqual(await call({ ...fill, ...scope }), { status: 'ok', account, password: entry.value })
+  }
+  assert.deepEqual(reads.at(-1), {
+    id: companyLogin.id, target: destination.id, revision: destination.revision, filling: true
+  })
+  vault.read = async () => [{ ...companyLogin, kind: 'Token' }]
+  assert.deepEqual(await call({ ...fill, ...work }), { status: 'stale' })
+})
+
+test('organization saves need a current writable role and explicit confirmation for each operation', async () => {
+  const { call, vault, saves } = fixture([companyLogin])
+  const create = { ...save, ...work }
+  const update = { ...save, ...work, id: companyLogin.id, rev: companyLogin.rev, account: companyLogin.account }
+  vault.destinations = async () => [{ ...destination, writable: false }]
+  assert.deepEqual(await call({ ...fill, ...work }), {
+    status: 'ok', account: companyLogin.account, password: companyLogin.value
+  })
+  for (const action of [create, update]) {
+    assert.deepEqual(await call({ ...action, writable: true, confirmed: true }), { status: 'invalid' })
+  }
+  vault.destinations = async () => [destination]
+  for (const action of [create, update]) {
+    assert.deepEqual(await call(action), { status: 'invalid' })
+    assert.deepEqual(await call({ ...action, confirmed: 'true' }), { status: 'invalid' })
+  }
+  assert.equal(saves.length, 0)
+  vault.save = async (entry, target, revision) => {
+    assert.equal(target, destination.id)
+    assert.equal(revision, destination.revision)
+    saves.push(entry)
+  }
+  for (const action of [create, update]) {
+    assert.deepEqual(await call({ ...action, confirmed: true }), { status: 'ok' })
+  }
+  assert.equal(saves.length, 2)
+  assert.deepEqual(saves[1], { ...companyLogin, value: save.password })
+})
+
+test('stale, missing and malformed work destinations cannot fall back to personal credentials', async () => {
+  const { call, vault, reads, saves } = fixture()
+  vault.destinations = async () => [destination]
+  for (const request of [{ ...list, ...work }, { ...fill, ...work }, { ...save, ...work, confirmed: true }]) {
+    assert.deepEqual(await call({ ...request, session: '' }), { status: 'stale' })
+    assert.deepEqual(await call({ ...request, revision: 7 }), { status: 'stale' })
+    assert.deepEqual(await call({ ...request, destination: 'c'.repeat(20) + '/' + 'd'.repeat(20) }), { status: 'stale' })
+    for (const invalid of [null, {}, 0, '', 'personal', 'a/b', destination.id + '/extra']) {
+      assert.deepEqual(await call({ ...request, destination: invalid }), { status: 'invalid' })
+    }
+    assert.deepEqual(await call({ ...request, revision: undefined }), { status: 'invalid' })
+  }
+  vault.destinations = async () => []
+  assert.deepEqual(await call({ ...fill, ...work }), { status: 'stale' })
+  vault.destinations = async () => {
+    vault.blocked = () => 'locked'
+    return [destination]
+  }
+  assert.deepEqual(await call({ ...save, ...work, confirmed: true }), { status: 'locked' })
+  assert.deepEqual(reads, [])
+  assert.deepEqual(saves, [])
+})
