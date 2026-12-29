@@ -35,7 +35,7 @@
     "@types/react-dom": "19.3.0",
     "playwright-core": "1.66.1",
     "typescript": "7.1.2",
-    "vite": "8.4.5"
+    "vite": "8.4.6"
   },
   "license": "Apache-2.0",
   "description": "A self-hosted encrypted vault with one-time handoffs and scoped access for automation.",
